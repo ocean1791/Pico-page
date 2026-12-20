@@ -136,11 +136,20 @@ struct ReaderSettings {
     bool fullscreen_reading = true;
     bool original_epub = true;
     bool txt_reflow = false;
+#ifdef ESP_PLATFORM
+    // Fork: device builds turn pages with the 30-frame Gray8 waveform and clean more often.
+    std::string refresh_preset = "fast";
+#else
     std::string refresh_preset = "balanced";
+#endif
     static constexpr int default_full_refresh_pages = 70;
     static constexpr int max_full_refresh_pages = 100;
     int balanced_full_refresh_pages = default_full_refresh_pages;
+#ifdef ESP_PLATFORM
+    int fast_full_refresh_pages = 30;
+#else
     int fast_full_refresh_pages = default_full_refresh_pages;
+#endif
     static constexpr const char* default_library_root = "Books";
     std::vector<std::string> library_roots = {default_library_root};
     std::string library_view = "list";
