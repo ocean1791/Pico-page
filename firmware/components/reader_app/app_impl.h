@@ -1466,6 +1466,8 @@ struct ReaderApp::Impl final : DisplayBackend {
     /** Fork: Boox-style icon tab bar. Active tab is drawn inverted. */
     // Hit positions keep upstream's tab and toolbar order so touch targets stay where they were.
     static constexpr int kPanelTabIds[] = {Contents, Typography, Sync, Refresh};
+    // Picco order: Aa, table of contents, bookmarks, adjustments.
+    static constexpr int kPiccoTabIds[] = {Typography, ContentsTab, BookmarksTab, Refresh};
     void icon_tab_bar(int top, int active, const int* ids = kPanelTabIds, int count = 4, int height = 100) {
         canvas.fill_rect(0, top, 684, height, 15);
         for (int i = 0; i < count; ++i) {
@@ -1765,7 +1767,10 @@ struct ReaderApp::Impl final : DisplayBackend {
         // Collapse handle: a caret centred in the strip.
         ui_icon(ui_icons::kCaretDown, 342, top - panel_strip / 2, 3);
         hits.push_back({0, top - panel_strip, 684, panel_strip, Back});
-        icon_tab_bar(top, active);
+        if (picco()) {
+            if (active == Contents) active = contents_bookmarks ? BookmarksTab : ContentsTab;
+            icon_tab_bar(top, active, kPiccoTabIds, 4);
+        } else icon_tab_bar(top, active);
     }
     void tool_icon(int id, int cx, int cy, std::uint8_t gray = 1, std::uint8_t background = 15);
     void note(const std::string &value, int y = 1020) {
