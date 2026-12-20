@@ -1614,13 +1614,17 @@ struct ReaderApp::Impl final : DisplayBackend {
     void footer_bar(const std::string &previous, const std::string &middle, const std::string &next, bool center_hint = false) {
         constexpr int width = 684, height = 96, side_width = 205, next_left = width - side_width, size = 24;
         canvas.fill_rect(0, footer_zone, width, height, 15);
-        canvas.line(0, footer_zone, width - 1, footer_zone, 1, 2);
+        const bool previous_plain = previous.empty() || previous == tr("‹ 上一屏");
+        const bool next_plain = next.empty() || next == tr("下一屏 ›");
+        const bool picco_pager = picco() && previous_plain && next_plain && !center_hint;
+        if (picco_pager) canvas.line(36, footer_zone, width - 37, footer_zone, 12, 2);
+        else canvas.line(0, footer_zone, width - 1, footer_zone, 1, 2);
         const bool library = view == View::Library;
         const int text_top = library || view == View::Statistics
             ? top_for_middle(ui, size, footer_zone + height / 2) : footer_zone + 34;
         // Pager: caret icons for the standard previous/next screen labels, text for anything else.
         const bool previous_caret = previous == tr("‹ 上一屏"), next_caret = next == tr("下一屏 ›");
-        if (!previous_caret || !next_caret)
+        if ((!previous_caret || !next_caret) && !picco_pager)
             for (int x : {side_width, next_left}) canvas.line(x, footer_zone, x, footer_zone + height - 1, 1, 2);
         if (!previous.empty()) {
             if (previous_caret) ui_icon(ui_icons::kCaretUp, 72, footer_zone + height / 2, 1);

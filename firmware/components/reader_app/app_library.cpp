@@ -344,8 +344,9 @@ void ReaderApp::Impl::draw_library(bool decode, bool keep_cover_attempts) {
                 if (!recalled.second.empty()) position = recalled.first + " · " + recalled.second;
             }
         }
-        outline(24, resume_top, 636, resume_height, 3);
-        text(tr("继续阅读"), 48, 146, 22, 520, 3);
+        if (picco()) rounded_rect(24, resume_top, 636, resume_height, 18, 2, 10, false);
+        else outline(24, resume_top, 636, resume_height, 3);
+        text(tr("继续阅读"), 48, 146, 22, 520, picco() ? 6 : 3);
         const auto recent = has_book() ? book_path : last_book;
         const auto cover = draw_cover(Entry{recent, basename(recent), false}, 48, 184, decode,
                                       kContinueCoverWidth, kContinueCoverHeight);
@@ -356,8 +357,26 @@ void ReaderApp::Impl::draw_library(bool decode, bool keep_cover_attempts) {
         title_lines(font, has_book() ? document.metadata().title : basename(last_book), left, 182, width, 30, true);
         const auto date = library_listing.recent ? recent_date(library_listing.resume_opened_at) : "";
         if (!date.empty()) position += (position.empty() ? "" : " · ") + date;
-        text(position.empty() ? ui : font, position.empty() ? tr("打开后恢复已保存的位置") : position, left, 288, 22, width, 3);
-        text("›", 620, top_for_middle(ui, 28, resume_top + resume_height / 2), 28, 30);
+        if (picco()) {
+            // Picco: thin progress bar above a gray status line, caret instead of a guillemet.
+            const auto percent_at = position.rfind('%');
+            int percent = -1;
+            if (percent_at != std::string::npos) {
+                auto digits = percent_at;
+                while (digits > 0 && position[digits - 1] >= '0' && position[digits - 1] <= '9') --digits;
+                if (digits < percent_at && percent_at - digits <= 3)
+                    percent = std::min(100, std::stoi(position.substr(digits, percent_at - digits)));
+            }
+            if (percent >= 0) {
+                canvas.fill_rect(left, 270, width, 3, 12);
+                canvas.fill_rect(left, 269, width * percent / 100, 5, 1);
+            }
+            text(position.empty() ? ui : font, position.empty() ? tr("打开后恢复已保存的位置") : position, left, 284, 20, width, 6);
+            ui_icon(ui_icons::kCaretRight, 624, resume_top + resume_height / 2, 1);
+        } else {
+            text(position.empty() ? ui : font, position.empty() ? tr("打开后恢复已保存的位置") : position, left, 288, 22, width, 3);
+            text("›", 620, top_for_middle(ui, 28, resume_top + resume_height / 2), 28, 30);
+        }
         hits.push_back({24, resume_top, 636, resume_height, Tools});
         top = resume_top + resume_height + 20;
     }
@@ -409,14 +428,40 @@ void ReaderApp::Impl::draw_library(bool decode, bool keep_cover_attempts) {
     const auto controls_begin = hits.size();
     const char* sort_label = library_sort == "recent" ? (library_listing.recent ? tr("最近阅读 ⇅") : tr("书名（回退）")) :
         library_sort == "name_desc" ? tr("书名 ↓") : tr("书名 ↑");
+    if (picco()) {
+        // Picco: plain sort label and a two-icon segmented switch (list / grid); same hit areas as upstream.
+        std::string sort_text = sort_label;
+        if (sort_text.size() > 4 && sort_text.compare(sort_text.size() - 4, 4, " ⇅") == 0) sort_text.resize(sort_text.size() - 4);
+        const int sort_w = std::min(text_width(sort_text, controls_label_size), 130);
+        text(sort_text, 452 - sort_w - 16, top_for_middle(ui, controls_label_size, controls_middle), controls_label_size, 130, 1);
+        canvas.line(452, controls_middle - 8, 446, controls_middle - 2, 1, 2);
+        canvas.line(452, controls_middle + 8, 446, controls_middle + 2, 1, 2);
+        canvas.line(452, controls_middle - 8, 458, controls_middle - 2, 1, 2);
+        canvas.line(452, controls_middle + 8, 458, controls_middle + 2, 1, 2);
+        hits.push_back({300, controls_button_top, 164, controls_button_height, LibrarySort});
+        constexpr int seg_x = 484, seg_w = 176, seg_h = 52;
+        const int seg_y = controls_middle - seg_h / 2;
+        rounded_rect(seg_x, seg_y, seg_w, seg_h, seg_h / 2, 2, 1, false);
+        const int half = seg_w / 2;
+        rounded_rect(library_grid ? seg_x + half : seg_x, seg_y, half, seg_h, seg_h / 2, 2, 1, true);
+        ui_icon(ui_icons::kList, seg_x + half / 2, controls_middle, library_grid ? 1 : 15, ui_icons::kSize, library_grid ? 15 : 1);
+        const std::uint8_t grid_ink = library_grid ? 15 : 1;
+        const int gx = seg_x + half + half / 2 - 13, gy = controls_middle - 13;
+        for (int r = 0; r < 2; ++r)
+            for (int c = 0; c < 2; ++c) canvas.fill_rect(gx + c * 15, gy + r * 15, 11, 11, grid_ink);
+        hits.push_back({476, controls_button_top, 92, controls_button_height, LibraryList});
+        hits.push_back({568, controls_button_top, 92, controls_button_height, LibraryGrid});
+    } else {
     button(LibrarySort, sort_label, 300, controls_button_top, 164, controls_button_height, false, controls_label_size);
     button(LibraryList, tr("列表"), 476, controls_button_top, 92, controls_button_height, !library_grid, controls_label_size);
     button(LibraryGrid, tr("卡片"), 568, controls_button_top, 92, controls_button_height, library_grid, controls_label_size);
+    }
     for (auto i = controls_begin; i < hits.size(); ++i) {
         hits[i].y = top;
         hits[i].h = controls_height;
     }
-    canvas.line(0, top + controls_height, 683, top + controls_height, 1, 2);
+    if (picco()) dotted_rule(36, 648, top + controls_height);
+    else canvas.line(0, top + controls_height, 683, top + controls_height, 1, 2);
     for (std::size_t i = begin; i < end; ++i) {
         auto &entry = library_listing.entries[i];
         describe(entry);
@@ -424,7 +469,14 @@ void ReaderApp::Impl::draw_library(bool decode, bool keep_cover_attempts) {
         if (library_grid) {
             const int x = 36 + static_cast<int>((i - begin) % 3) * 214;
             const int y = top + 112 + static_cast<int>((i - begin) / 3) * 320;
-            if (entry.directory) {
+            if (entry.directory && picco()) {
+                // Picco folder card: rounded outline with a tab and the name centred.
+                rounded_rect(x + 8, y, 72, 26, 8, 2, 1, true);
+                rounded_rect(x, y + 16, kLibraryCoverWidth, kLibraryCoverHeight - 16, 14, 2, 1, false);
+                const int lines = title_lines(font, label, 0, 0, kLibraryCoverWidth - 32, 28, true, 3, 1, false, true);
+                title_lines(font, label, x + 16, y + 16 + (kLibraryCoverHeight - 16 - lines) / 2, kLibraryCoverWidth - 32, 28,
+                            true, 3, 1, true, true);
+            } else if (entry.directory) {
                 canvas.fill_rect(x, y, 84, 2, 1);
                 canvas.fill_rect(x, y, 2, 22, 1);
                 canvas.fill_rect(x + 82, y, 2, 22, 1);
