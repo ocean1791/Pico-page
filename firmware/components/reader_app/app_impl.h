@@ -1526,8 +1526,30 @@ struct ReaderApp::Impl final : DisplayBackend {
         }
         center(title, x, top_for_middle(ui, size, y + height / 2), width, size, gray, bold);
     }
+    /** Fork: rounded rectangle, outlined (weight) or filled. */
+    void rounded_rect(int x, int y, int w, int h, int r, int weight, std::uint8_t gray, bool filled) {
+        for (int row = 0; row < h; ++row) {
+            const int dy = row < r ? r - row : row >= h - r ? row - (h - r - 1) : 0;
+            int inset = 0;
+            if (dy) { while (inset < r && (r - inset) * (r - inset) + dy * dy > r * r) ++inset; }
+            if (filled || row < weight || row >= h - weight) { canvas.fill_rect(x + inset, y + row, w - 2 * inset, 1, gray); continue; }
+            int inner = 0;
+            const int idy = dy ? dy : 0;
+            if (idy) { const int ir = r - weight; while (inner < r && (ir > 0 ? (r - inner) * (r - inner) + idy * idy > ir * ir + 2 * ir : false)) ++inner; }
+            const int edge = std::max(weight, inner - inset + (dy ? 1 : 0));
+            canvas.fill_rect(x + inset, y + row, std::min(edge, w / 2), 1, gray);
+            canvas.fill_rect(x + w - inset - std::min(edge, w / 2), y + row, std::min(edge, w / 2), 1, gray);
+        }
+    }
     void button(int id, const std::string &title, int x, int y, int w, int h = 88,
                 bool selected = false, int size = 28, bool bold = false) {
+        if (picco()) {
+            canvas.fill_rect(x, y, w, h, 15);
+            rounded_rect(x, y, w, h, std::min(h / 2, 16), 2, 1, selected);
+            button_label(title, x, y, w, h, size, selected ? 15 : 1, bold);
+            hits.push_back({x, y, w, h, id});
+            return;
+        }
         if (selected)
             canvas.fill_rect(x, y, w, h, 1);
         else
