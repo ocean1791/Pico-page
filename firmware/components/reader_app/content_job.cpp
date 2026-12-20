@@ -244,6 +244,46 @@ void spread_bottom_slack(graphics::Page& page, const graphics::LayoutSpec& spec)
     for (auto& image : page.images) image.y += shift(image.y);
     page.next_top = content_bottom + slack;
 }
+// Fork: simplified layout ignores author CSS, so chapter titles written as short paragraphs
+// (e.g. <p class="title">) would look like body text. A chapter's leading run of short,
+// non-sentence paragraphs is treated as its title group.
+enum class TitleRole { None, Main, Sub };
+bool short_title_text(const std::u32string& text, const TextBlock& block) {
+    std::size_t begin = block.begin, end = std::min<std::size_t>(block.end, text.size());
+    const auto blank = [](char32_t c) { return c == U' ' || c == U'\t' || c == U'\n' || c == U'\r' || c == 0xA0 || c == 0x3000; };
+    while (begin < end && blank(text[begin])) ++begin;
+    while (end > begin && blank(text[end - 1])) --end;
+    const auto length = end - begin;
+    if (length == 0 || length > 60) return false;
+    const char32_t first = text[begin], last = text[end - 1];
+    if (first == U'-' || first == 0x2013 || first == 0x2014 || first == U'"' || first == 0x201C ||
+        first == U'\'' || first == 0x2018 || first == 0xAB) return false;  // dialogue
+    if (last == U',' || last == U';' || last == U':') return false;
+    if (last == U'.' && length > 14) return false;  // a sentence rather than "Chương I."
+    // Only Latin-script titles (Vietnamese, English); CJK books keep upstream behaviour.
+    bool latin = false;
+    for (auto i = begin; i < end && !latin; ++i) {
+        const char32_t c = text[i];
+        latin = (c >= U'A' && c <= U'Z') || (c >= U'a' && c <= U'z') || (c >= 0xC0 && c <= 0x24F) || (c >= 0x1E00 && c <= 0x1EFF);
+    }
+    return latin;
+}
+TitleRole title_role(const Chapter& source, std::vector<TextBlock>::const_iterator target) {
+    // EPUB only: TXT chapters have no resource and use their own heading detection.
+    if (source.resource.empty() || source.resource == "text" || source.part != 0 || source.starts_in_paragraph || target->kind != BlockKind::Paragraph)
+        return TitleRole::None;
+    bool main_taken = false;
+    unsigned text_blocks = 0, visited = 0;
+    for (auto it = source.blocks.begin(); it != source.blocks.end() && text_blocks < 4 && visited < 16; ++it, ++visited) {
+        if (it->kind == BlockKind::Image) continue;
+        if (it->kind == BlockKind::Heading) { main_taken = true; ++text_blocks; continue; }
+        if (it->kind != BlockKind::Paragraph || !short_title_text(source.text, *it)) return TitleRole::None;
+        if (it == target) return main_taken ? TitleRole::Sub : TitleRole::Main;
+        main_taken = true;
+        ++text_blocks;
+    }
+    return TitleRole::None;
+}
 graphics::Page plan_page_rows(graphics::Font& font, const Chapter& source, std::size_t start,
                               graphics::LayoutSpec spec, bool collect, const std::function<bool()>& stop,
                               const graphics::AuthorFonts* fonts) {
@@ -253,7 +293,8 @@ graphics::Page plan_page_rows(graphics::Font& font, const Chapter& source, std::
     }
     spec.starts_in_paragraph = source.starts_in_paragraph;
     const bool styled = !source.images.empty() || std::any_of(source.blocks.begin(), source.blocks.end(),
-        [](const TextBlock& block) { return block.kind == BlockKind::Heading; });
+        [](const TextBlock& block) { return block.kind == BlockKind::Heading; }) ||
+        (!source.blocks.empty() && title_role(source, source.blocks.begin()) != TitleRole::None);
     const auto* soft_breaks = spec.txt_reflow && !source.txt_soft_breaks.empty() ? &source.txt_soft_breaks : nullptr;
     if (!styled) return graphics::layout_page(font, source.text, start, spec, collect, stop, nullptr, nullptr, soft_breaks);
     graphics::Page page;
@@ -281,24 +322,28 @@ graphics::Page plan_page_rows(graphics::Font& font, const Chapter& source, std::
             cursor = readable_offset(source, image->end);
             continue;
         }
-        const bool heading = block->kind == BlockKind::Heading;
+        const auto title = title_role(source, block);
+        const bool heading = block->kind == BlockKind::Heading || title == TitleRole::Main;
+        const bool centered = block->kind == BlockKind::Heading || title != TitleRole::None;
         graphics::LayoutSpec part = spec;
         if (heading) {
             part.font_px = std::min(96, std::max(spec.font_px + 2, (spec.font_px * 23 + 10) / 20));
             part.line_height = (spec.line_height * part.font_px + spec.font_px - 1) / spec.font_px;
+        }
+        if (centered) {
             part.indent_chars = 0;
             part.paragraph_gap = 0;
             part.justify = false;
         }
-        const int before = heading && top > spec.top ? spec.font_px / 2 : 0;
+        const int before = centered && top > spec.top ? spec.font_px / 2 : 0;
         if (top + before + part.line_height > bottom && page.end > page.start) break;
         part.top = top + before;
         part.height = bottom - part.top;
         // Fork: centre heading lines.
         const graphics::StyledLayout heading_format{block->begin, 0, graphics::TextAlign::Center,
-            [&](std::size_t) { return graphics::GlyphStyle{part.font_px, part.line_height, true}; }};
+            [&](std::size_t) { return graphics::GlyphStyle{part.font_px, part.line_height, heading}; }};
         auto section = graphics::layout_page(font, std::u32string_view(source.text).substr(0, block->end),
-                                             cursor, part, collect, stop, heading ? &heading_format : nullptr,
+                                             cursor, part, collect, stop, centered ? &heading_format : nullptr,
                                              nullptr, soft_breaks);
         if (!section.error.empty()) { page.error = section.error; break; }
         if (section.end <= cursor) {
@@ -306,8 +351,11 @@ graphics::Page plan_page_rows(graphics::Font& font, const Chapter& source, std::
             break;
         }
         const bool complete = section.end == block->end;
-        const int after = heading ? spec.font_px * 2 / 3 : spec.paragraph_gap;  // Fork: more air below headings.
-        if (heading && page.end > page.start &&
+        // Fork: more air below the whole title group than between its lines.
+        const bool group_end = centered && (std::next(block) == source.blocks.end() ||
+            (std::next(block)->kind != BlockKind::Heading && title_role(source, std::next(block)) == TitleRole::None));
+        const int after = centered ? (group_end ? spec.font_px * 2 / 3 : spec.font_px / 4) : spec.paragraph_gap;
+        if (centered && page.end > page.start &&
             (!complete || (std::next(block) != source.blocks.end() &&
                            section.next_top + after + spec.line_height > bottom))) break;
         if (heading) for (auto& glyph : section.glyphs) glyph.bold = true;
