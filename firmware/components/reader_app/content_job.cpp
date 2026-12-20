@@ -163,9 +163,13 @@ graphics::Page plan_author_content(graphics::Font& font, const Chapter& source, 
             graphics::GlyphStyle cached_glyph_style{};
             const bool english_prose = block->kind == BlockKind::Paragraph &&
                 (style.language == css::TextLanguage::EnglishUS || style.language == css::TextLanguage::EnglishGB);
-            const auto alignment = english_prose && !style.align_declared ?
+            // Fork: chapter headings are always centred (unless the book asks for right alignment), without indent.
+            const bool centred_heading = block->kind == BlockKind::Heading && style.align != css::Align::Right;
+            const auto alignment = centred_heading ? graphics::TextAlign::Center :
+                english_prose && !style.align_declared ?
                 graphics::TextAlign::Justify : static_cast<graphics::TextAlign>(style.align);
             const graphics::StyledLayout format{block_start,
+                centred_heading ? 0 :
                 css_pixels(length(style.indent_px, css::ComputedStyle::indent_percent, part.width), 1, -left, part.width / 3),
                 alignment, [&](std::size_t i) {
                     if (run == source.runs.end() || i >= run->end || i < run->begin) run = run_at(i);
@@ -290,15 +294,19 @@ graphics::Page plan_page_rows(graphics::Font& font, const Chapter& source, std::
         if (top + before + part.line_height > bottom && page.end > page.start) break;
         part.top = top + before;
         part.height = bottom - part.top;
+        // Fork: centre heading lines.
+        const graphics::StyledLayout heading_format{block->begin, 0, graphics::TextAlign::Center,
+            [&](std::size_t) { return graphics::GlyphStyle{part.font_px, part.line_height, true}; }};
         auto section = graphics::layout_page(font, std::u32string_view(source.text).substr(0, block->end),
-                                             cursor, part, collect, stop, nullptr, nullptr, soft_breaks);
+                                             cursor, part, collect, stop, heading ? &heading_format : nullptr,
+                                             nullptr, soft_breaks);
         if (!section.error.empty()) { page.error = section.error; break; }
         if (section.end <= cursor) {
             if (page.end == page.start) page.error = "A text line does not fit the page";
             break;
         }
         const bool complete = section.end == block->end;
-        const int after = heading ? spec.font_px / 3 : spec.paragraph_gap;
+        const int after = heading ? spec.font_px * 2 / 3 : spec.paragraph_gap;  // Fork: more air below headings.
         if (heading && page.end > page.start &&
             (!complete || (std::next(block) != source.blocks.end() &&
                            section.next_top + after + spec.line_height > bottom))) break;

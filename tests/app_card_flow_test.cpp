@@ -352,7 +352,7 @@ void card_errors_and_images(const Context& ctx) {
         auto heading = plan_content(font, content, 0, spec, true);
         assert(heading.error.empty() && heading.glyphs.size() > 10);
         assert(heading.glyphs.front().bold && heading.glyphs.front().font_px > spec.font_px);
-        assert(heading.glyphs.front().x == spec.left);
+        assert(heading.glyphs.front().x > spec.left);  // Fork: headings are centred.
         assert(std::any_of(heading.glyphs.begin(), heading.glyphs.end(),
                            [&spec](const auto& glyph) { return !glyph.bold && glyph.font_px == spec.font_px; }));
         assert(source.open((fixtures / "image-flow.epub").string(), error));
