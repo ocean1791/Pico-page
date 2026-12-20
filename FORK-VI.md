@@ -1,35 +1,38 @@
-# Pico Page bản tùy chỉnh (tiếng Việt) – hướng dẫn nạp
+# Pico Page bản tùy chỉnh (tiếng Việt) – 0.12.0
 
-Bản dựng: `0.11.0+g97404a3` (mã nguồn: github.com/ocean1791/pico-page, nhánh `feature/readpico-vi`).
-File: `pico-page-vi-full.bin` (ảnh đầy đủ, ghi từ địa chỉ `0x0`). SHA-256 nằm trong file `.sha256`.
+Mã nguồn: github.com/ocean1791/Pico-page, nhánh `feature/readpico-vi`.
+File nạp lần đầu: `pico-page-0.12.0-read_pico-release-full.bin` (ghi từ địa chỉ `0x0`).
 
 ## Thay đổi so với Pico Page 0.11.0
-1. Cỡ chữ: chỉnh được từ 15 px đến 56 px. Dưới 28 px, mỗi lần bấm tăng/giảm 1 px.
-2. Phím cứng: Cài đặt → Thư viện & phím. Mỗi phím (trái, giữa, phải) chạm để đổi lần lượt:
-   Trang trước → Trang sau → Làm mới → Về thư viện → Tắt.
-   Mặc định giữ như bản gốc (giữa = Làm mới). Ở màn Thư viện, "Về thư viện" sẽ làm mới màn hình.
-3. EPUB 3: mở được sách có font nhúng bị che giấu (IDPF/Adobe) và sách có trang bìa SVG trong spine.
-   Sách có DRM thật vẫn bị từ chối.
-4. Thư viện dạng lưới: dưới mỗi bìa có thanh tiến độ, tên sách, trạng thái.
-5. Mục "Cập nhật firmware" không còn cài đè bản gốc qua Wi‑Fi.
+1. Cỡ chữ đọc 15–56 px (dưới 28 px bước 1 px). Lề trang 10–52 px (dưới 24 px bước 2 px).
+2. Căn đều: mọi dòng (trừ dòng cuối đoạn) chạm đúng hai lề.
+3. EPUB 3: mở được sách có font nhúng bị che giấu (IDPF/Adobe) và trang SVG trong spine.
+4. Giao diện kiểu Boox Pico: thanh giờ/pin, nút Home tròn, Cài đặt có icon, màn hình chính dạng bìa sách,
+   menu đọc dạng thanh icon (tab đang chọn tô đen), nút −/+ tròn.
+5. Cài đặt → Thư viện & phím:
+   - Phím trái/giữa/phải: Trang trước → Trang sau → Làm mới → Về thư viện → Tắt.
+   - Màn hình chính: Trang bìa / Thư viện.
+   - Nút Home trên màn hình: Hiện / Ẩn (chỉ ẩn được khi đã có phím cứng là "Về thư viện").
+   - Cỡ chữ hệ thống: Vừa / Bé (menu, thư viện; không đổi chữ trong sách).
+6. Thư viện: nút kính lúp để tìm sách theo tên, gõ không dấu được ("dat rung" tìm ra "Đất rừng").
+   Thư mục con trong Books hiện thành thẻ thư mục.
+7. Cập nhật firmware qua Wi‑Fi từ repo này (nhánh `ota`). Cài đặt → Cập nhật firmware → Kiểm tra.
 
-## Nạp bằng trình duyệt (Chrome/Edge trên máy tính)
-1. Sao lưu thẻ TF nếu cần (thẻ TF không bị xóa, chỉ bộ nhớ trong bị xóa).
-2. Cắm Read Pico vào máy tính bằng cáp USB‑C có truyền dữ liệu.
-3. Mở https://espressif.github.io/esptool-js/ → Baudrate 460800 → Connect → chọn cổng của máy (USB JTAG/serial).
-4. Bấm **Erase Flash**, chờ xong.
-5. Ở mục Program: Flash Address `0x0`, chọn file `pico-page-vi-full.bin` → **Program**.
-6. Nạp xong, máy thường vẫn ở chế độ nạp: giữ nút nguồn khoảng 10 giây để tắt hẳn, thả ra, rồi giữ hơn 1 giây để bật.
-
-## Nạp bằng esptool (dòng lệnh)
+## Nạp lần đầu (một lần duy nhất, qua cáp)
+Máy phải đang chạy bình thường, **không** ở chế độ Truyền tệp USB.
+- Trình duyệt Chrome/Edge: https://espressif.github.io/esptool-js/ → Connect → Erase Flash → Program `0x0` với file full.
+- Hoặc dòng lệnh:
 ```
-esptool --chip esp32s3 erase-flash
-esptool --chip esp32s3 -b 460800 write-flash 0x0 pico-page-vi-full.bin
+python -m esptool --chip esp32s3 erase-flash
+python -m esptool --chip esp32s3 -b 460800 write-flash 0x0 pico-page-0.12.0-read_pico-release-full.bin
 ```
+Nạp xong nếu màn hình không đổi: giữ nút nguồn ~10 giây để tắt hẳn, rồi giữ >1 giây để bật.
 
-## Quay lại bản gốc
-Vào https://picopage.wulu.zone/install/ và cài lại như lần đầu.
+## Calibre
+Calibre → Preferences → Plugins → Load plugin from file → `PicoPageReadPico.zip` → khởi động lại Calibre.
+Trên máy chọn Truyền tệp USB; Calibre hiện thiết bị "Read Pico", bấm Send to device để chép sách vào `Books/`.
 
-## Lưu ý
-- Bản này đã build và chạy bộ test trên máy tính (59/59 đạt), **chưa thử trên máy thật**.
-- Nếu một cuốn EPUB vẫn báo "Chưa hỗ trợ cấu trúc nội dung này", gửi file đó để tìm nguyên nhân cụ thể.
+## Phát hành bản mới (cho người bảo trì)
+1. Tăng `firmware/version.txt`, commit, gắn tag `vX.Y.Z`, build release từ checkout sạch.
+2. `tools/publish_fork_ota.sh build/firmware-release notes-vi.md notes-en.md` – đẩy manifest + .bin lên nhánh `ota`.
+Máy tự thấy bản mới khi vào Cập nhật firmware.

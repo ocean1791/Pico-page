@@ -1,5 +1,6 @@
 set(PICO_PAGE_BOARD_ID "read_pico")
-set(PICO_PAGE_MANIFEST_URL "https://picopage.wulu.zone/firmware/ota-v2/manifest.json")
+# Fork: updates come from the public "ota" branch of github.com/ocean1791/Pico-page (raw files, no redirects).
+set(PICO_PAGE_MANIFEST_URL "https://raw.githubusercontent.com/ocean1791/Pico-page/ota/ota-v2/manifest.json")
 set(PICO_PAGE_UPDATE_LAYOUT "ota7")
 set(pico_page_partition_table "${CMAKE_CURRENT_LIST_DIR}/../partitions.build.csv")
 cmake_path(NORMAL_PATH pico_page_partition_table)
