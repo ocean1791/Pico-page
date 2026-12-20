@@ -25,3 +25,13 @@ Regenerate with `node rasterize.cjs` from this directory in an environment
 providing the Sharp version above. Sharp and librsvg are maintenance tools only;
 normal host and firmware builds consume the checked-in header. `manifest.json`
 records the SHA-256 of each original SVG.
+
+## Fork UI icons (`ui_icons.h`)
+
+The fork adds further unmodified regular-weight SVGs from the same commit
+(house, books, upload-simple, squares-four, gear, wifi-high, image, circle-half,
+arrows-clockwise, moon-stars, keyboard, globe, text-t, clock, info, hard-drives,
+chart-bar, book-open, list, bookmark-simple, text-aa, sliders-horizontal,
+caret-up, caret-down, minus, plus, toggle-left). `node ui_rasterize.cjs`
+rasterizes them with the same Sharp/4-bit pipeline at 48 × 48 into
+`ui_icons.h`. Their SHA-256 digests are also recorded in `manifest.json`.

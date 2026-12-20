@@ -116,8 +116,14 @@ std::pair<std::uint64_t, std::uint64_t> ReaderApp::Impl::estimated_position(std:
 void ReaderApp::Impl::reading_header(bool panel) {
     canvas.fill_rect(0, 0, 684, 104, 15);
     const auto back_label = panel ? tr("‹ 正文") : tr("‹ 书库");
-    const int chapter_left = 32 + std::max(100, text_width(back_label, 28) + 16);
-    text(back_label, 28, 32, 28, chapter_left - 32);
+    int chapter_left = 32 + std::max(100, text_width(back_label, 28) + 16);
+    if (panel) text(back_label, 28, 32, 28, chapter_left - 32);
+    else {
+        // Round home button, as on the other screens.
+        ring(64, 52, 30, 2);
+        ui_icon(ui_icons::kHome, 64, 52, 1);
+        chapter_left = 132;
+    }
     hits.push_back({0, 0, chapter_left - 4, 104, panel ? Back : Library});
     const bool tools_open = view == View::Tools;
     constexpr int device_column_width = 96;
@@ -162,27 +168,9 @@ void ReaderApp::Impl::reading_header(bool panel) {
 }
 
 void ReaderApp::Impl::tool_icon(int id, int cx, int cy) {
-    if (id == Contents) {
-        for (int y : {-9, 0, 9}) canvas.line(cx - 15, cy + y, cx + 15, cy + y, 1, 3);
-    } else if (id == Typography) {
-        center("Aa", cx - 30, cy - 26, 60, 34);
-    } else if (id == Sync) {
-        for (int d : {-1, 1}) {
-            const int x = cx + d * 9;
-            canvas.line(x, cy - 18, x, cy + 18, 1, 2);
-            canvas.line(x, cy + d * 18, x - 6, cy + d * 10, 1, 2);
-            canvas.line(x, cy + d * 18, x + 6, cy + d * 10, 1, 2);
-        }
-    } else if (id == Refresh) {
-        for (int y = -18; y <= 18; ++y)
-            for (int x = -18; x <= 18; ++x) {
-                const int radius = x*x + y*y;
-                if (radius <= 324 && (x <= 0 || radius >= 256)) canvas.pixel(cx+x, cy+y, 1);
-            }
-    } else {
-        outline(cx - 15, cy - 18, 30, 36, 3);
-        canvas.fill_rect(cx - 9, cy - 12, 18, 24, 1);
-    }
+    const std::uint8_t* icon = id == Contents ? ui_icons::kList : id == Typography ? ui_icons::kTextAa
+        : id == Sync ? ui_icons::kRefresh : id == Refresh ? ui_icons::kSliders : ui_icons::kContrast;
+    ui_icon(icon, cx, cy, 1);
 }
 
 }

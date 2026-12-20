@@ -82,7 +82,7 @@ void ReaderApp::Impl::draw_toolbar() {
     canvas.line(0, toolbar_top, 683, toolbar_top, 1, 3);
     for (int i = 0; i < 5; ++i) {
         const int x = i * 137, width = std::min(137, 684 - x);
-        if (i) canvas.line(x, toolbar_top, x, 1215, 1, 2);
+        if (i) for (int y = toolbar_top + 12; y < 1204; y += 4) canvas.fill_rect(x, y, 2, 2, 3);
         tool_icon(kToolbarIds[i], x + 68, 1126);
         const auto label = kToolbarIds[i] == Refresh && text_width(tr(kToolbarLabels[i]), 28) > width - 16
             ? tr("模式") : tr(kToolbarLabels[i]);
