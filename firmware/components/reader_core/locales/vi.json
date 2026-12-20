@@ -1494,5 +1494,11 @@
   "阅读位置已经改变，请重试。": "Vị trí đọc đã thay đổi. Hãy thử lại.",
   "阅读进度 · 同步未完成": "Tiến độ · Chưa đồng bộ",
   "阅读进度 · 已同步": "Tiến độ · Đã đồng bộ",
-  "阅读进度 · 正在同步": "Tiến độ · Đang đồng bộ"
+  "阅读进度 · 正在同步": "Tiến độ · Đang đồng bộ",
+  "书库与按键": "Thư viện & phím",
+  "左键": "Phím trái",
+  "中键": "Phím giữa",
+  "右键": "Phím phải",
+  "点按切换动作": "Chạm để đổi chức năng",
+  "按键设置未保存，请检查 TF 卡。": "Chưa lưu cài đặt phím. Hãy kiểm tra thẻ TF."
 }

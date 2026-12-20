@@ -2406,7 +2406,24 @@ bool EpubDocument::open_impl(const std::string& path, std::string& error, OpenMo
             }
         }
     }
-    if (next->find_member("META-INF/encryption.xml")) return fail(error, "Encrypted or obfuscated EPUB is unsupported");
+    if (next->find_member("META-INF/encryption.xml")) {
+        // EPUB 3 font obfuscation (IDPF) and the older Adobe font mangling only hide embedded fonts, which
+        // the reader never loads. Any other algorithm, such as DRM content encryption, still rejects the book.
+        Xml encryption;
+        bool only_fonts = true;
+        unsigned methods = 0;
+        encryption.start = [&](std::string_view name, const char** attrs) {
+            if (name != "EncryptionMethod") return;
+            ++methods;
+            const auto algorithm = attr_view(attrs, "Algorithm");
+            if (algorithm != "http://www.idpf.org/2008/embedding" && algorithm != "http://ns.adobe.com/pdf/enc#RC")
+                only_fonts = false;
+        };
+        std::string encryption_error;
+        if (!next->parse("META-INF/encryption.xml", encryption, encryption_error, kMaxXmlBytes, stop, nullptr) ||
+            !only_fonts || !methods)
+            return fail(error, "Encrypted or obfuscated EPUB is unsupported");
+    }
     char mime[64]{};
     mz_zip_archive_file_stat mime_stat{};
     const int mime_index = mz_zip_reader_locate_file(&next->zip, "mimetype", nullptr, 0);
@@ -2466,7 +2483,7 @@ bool EpubDocument::open_impl(const std::string& path, std::string& error, OpenMo
     std::string navigation, ncx;
     {
         PP_HOST_WORK(const host_work::Stage opf_stage{"epub_opf"};)
-        struct RawItem { std::string id, href, type, properties; };
+        struct RawItem { std::string id, href, type, properties, fallback; };
         PackageRecords<RawItem> items;
         PackageRecords<std::pair<std::string, bool>> itemrefs;
         PackageRecords<std::string> guide_covers;
@@ -2485,8 +2502,8 @@ bool EpubDocument::open_impl(const std::string& path, std::string& error, OpenMo
                 }
             }
             if (name == "item" && parent == "manifest") {
-                RawItem item{attr(attrs, "id"), attr(attrs, "href"), attr(attrs, "media-type"), attr(attrs, "properties")};
-                if (!budget.add(opf, item.id.size() + item.href.size() + item.type.size() + item.properties.size())) return;
+                RawItem item{attr(attrs, "id"), attr(attrs, "href"), attr(attrs, "media-type"), attr(attrs, "properties"), attr(attrs, "fallback")};
+                if (!budget.add(opf, item.id.size() + item.href.size() + item.type.size() + item.properties.size() + item.fallback.size())) return;
                 if (!items.append(opf, std::move(item))) return;
             }
             if (name == "itemref" && parent == "spine") {
@@ -2569,6 +2586,10 @@ bool EpubDocument::open_impl(const std::string& path, std::string& error, OpenMo
             if (stop && stop()) return fail(error, kChapterCancelled, ContentFailureKind::Cancelled);
             auto& ref = itemrefs[i];
             const auto* item = find_item(ref.first);
+            // EPUB 3 allows foreign spine items (SVG pages, images) with a manifest fallback chain to XHTML.
+            for (unsigned hops = 0; item && item->type != "application/xhtml+xml" && !item->fallback.empty() && hops < 8; ++hops)
+                item = find_item(item->fallback);
+            if (item && item->type != "application/xhtml+xml" && itemrefs.size() > 1) continue;  // Skip pages the reader cannot lay out.
             if (!item || item->type != "application/xhtml+xml") return fail(error, "Unsupported or missing spine resource");
             const auto* entry = next->find_member(item->href);
             if (!entry) return fail(error, "Unsupported or missing spine resource");

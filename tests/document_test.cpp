@@ -339,6 +339,20 @@ int main(int argc, char** argv) {
                 "Unsupported or missing spine resource" : "Unsafe or duplicate ZIP path"));
             assert(indexed.spine().empty());
         }
+        for (const char* name : {"font-obfuscation-idpf.epub", "font-obfuscation-adobe.epub"}) {
+            EpubDocument obfuscated;
+            assert(obfuscated.open(directory + name, error));
+            assert(obfuscated.spine().size() == 4);
+        }
+        assert(!indexed.open(directory + "encrypted-content.epub", error));
+        assert(error == "Encrypted or obfuscated EPUB is unsupported");
+        {
+            EpubDocument skipped, fallback;
+            assert(skipped.open(directory + "spine-svg-skip.epub", error));
+            assert(skipped.spine().size() == 4 && skipped.spine().front().resource == "EPUB/Chapter.xhtml");
+            assert(fallback.open(directory + "spine-svg-fallback.epub", error));
+            assert(fallback.spine().size() == 5 && fallback.spine().front().resource == "EPUB/Chapter.xhtml");
+        }
         for (const unsigned cancel_at : {5U, 9U}) {
             unsigned index_checks = 0;
             assert(!indexed.open(directory + "zip-index-paths.epub", error, [&] { return ++index_checks == cancel_at; }));

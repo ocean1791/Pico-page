@@ -1494,5 +1494,11 @@
   "阅读位置已经改变，请重试。": "Your reading position changed. Try again.",
   "阅读进度 · 同步未完成": "Progress · Sync incomplete",
   "阅读进度 · 已同步": "Progress · Synced",
-  "阅读进度 · 正在同步": "Progress · Syncing"
+  "阅读进度 · 正在同步": "Progress · Syncing",
+  "书库与按键": "Library & keys",
+  "左键": "Left key",
+  "中键": "Middle key",
+  "右键": "Right key",
+  "点按切换动作": "Tap to change action",
+  "按键设置未保存，请检查 TF 卡。": "Key settings were not saved. Check the TF card."
 }

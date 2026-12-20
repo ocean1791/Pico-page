@@ -207,7 +207,8 @@ enum Control {
     ContentsJumpMinus, ContentsJumpPlus, ContentsJumpLocate, ContentsJumpGo, ContentsJumpClear, ContentsJumpBackspace,
     ContentsJumpDigit0, ContentsJumpDigit1, ContentsJumpDigit2, ContentsJumpDigit3, ContentsJumpDigit4,
     ContentsJumpDigit5, ContentsJumpDigit6, ContentsJumpDigit7, ContentsJumpDigit8, ContentsJumpDigit9,
-    TimezoneChoiceBase = 58100
+    TimezoneChoiceBase = 58100,
+    KeyK1 = 59000, KeyK2, KeyK3
 };
 static_assert(ContentsBookmarks < EntryBase);
 struct PageEffectChoice {
@@ -3231,13 +3232,24 @@ struct ReaderApp::Impl final : DisplayBackend {
     StorageUsage storage_usage;
     void begin_storage(bool clear_cache = false);
     void draw_storage();
+    const char* key_action_name(const std::string& action) const {
+        return action == "prev_page" ? tr("上一页") : action == "next_page" ? tr("下一页") : action == "refresh" ? tr("全刷")
+             : action == "home" ? tr("回到书库") : tr("停用");
+    }
+    static std::string next_key_action(const std::string& action) {
+        return action == "prev_page" ? "next_page" : action == "next_page" ? "refresh" : action == "refresh" ? "home"
+             : action == "home" ? "none" : "prev_page";
+    }
     void draw_input_settings() {
         if (!bookmark_io_ready()) return;
         view = View::InputSettings;
-        hits.clear(); canvas.clear(); header(tr("书库"), Back, tr("设置"));
+        hits.clear(); canvas.clear(); header(tr("书库与按键"), Back, tr("设置"));
         const auto values = store.load_settings().settings;
         value_row(LibraryView, tr("书库默认视图"), tr("点按切换"), values.library_view == "grid" ? tr("卡片") : tr("列表"), 104, 104, false, false);
         value_row(LibraryFolders, tr("书库文件夹"), tr("最近阅读排序时生效"), values.library_folders == "first" ? tr("置顶") : tr("跟随最近"), 208, 104, false, false);
+        value_row(KeyK1, tr("左键"), tr("点按切换动作"), key_action_name(values.key_k1), 336, 104, false, false);
+        value_row(KeyK2, tr("中键"), tr("点按切换动作"), key_action_name(values.key_k2), 440, 104, false, false);
+        value_row(KeyK3, tr("右键"), tr("点按切换动作"), key_action_name(values.key_k3), 544, 104, false, false);
         footer_bar(notice());
     }
     void open_account() {
@@ -3725,6 +3737,11 @@ struct ReaderApp::Impl final : DisplayBackend {
     void draw_statistics_data_management(bool all);
     std::string statistics_duration(std::uint64_t duration_ms) const;
     void input(const AppInput &input);
+    void dispatch_input(const AppInput &input);
+    void go_home();
+    const std::string& physical_key_action(Input key) const {
+        return key == Input::K1 ? settings.key_k1 : key == Input::K2 ? settings.key_k2 : settings.key_k3;
+    }
 };
 
 }

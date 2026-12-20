@@ -284,7 +284,7 @@ void ReaderApp::Impl::draw_typography(bool prepare_images) {
     const bool lightest_weight = draft.font_weight == (light_available(draft) ? "light" : "regular");
     const auto size_card = [&](int x, int y) {
         stepper_card(x, y, tr("字号"), std::to_string(draft.font_size_px) + " px", FontSizeLess, FontSizeMore,
-                     draft.font_size_px > 28, draft.font_size_px < 56);
+                     draft.font_size_px > kReaderFontSizeMinPx, draft.font_size_px < kReaderFontSizeMaxPx);
     };
     const auto margin_card = [&](int x, int y) {
         stepper_card(x, y, tr("页边距"), std::to_string(draft.margin_x_px) + " px", MarginLess, MarginMore,
@@ -411,7 +411,7 @@ void ReaderApp::Impl::draw_settings() {
     row(Refresh, tr("阅读"), trf("{font} {size} · 行距 {spacing} · {refresh}刷新",
         {{"font", font_name(values.font)}, {"size", std::to_string(values.font_size_px)},
          {"spacing", compact(values.line_height)}, {"refresh", refresh_name(values)}}));
-    row(InputSettings, tr("书库"), trf("{view}视图 · 文件夹{order}",
+    row(InputSettings, tr("书库与按键"), trf("{view}视图 · 文件夹{order}",
         {{"view", values.library_view == "grid" ? tr("卡片") : tr("列表")},
          {"order", values.library_folders == "first" ? tr("置顶") : tr("跟随最近")}}));
     const auto sleep = values.sleep_screen == "reading" ? std::string(tr("休眠保留正文")) : values.sleep_screen == "cover"

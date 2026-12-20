@@ -344,6 +344,24 @@ def generate(directory: Path) -> None:
     missing_case = dict(indexed)
     missing_case["EPUB/package.opf"] = indexed["EPUB/package.opf"].replace('href="Chapter.xhtml"', 'href="CHAPTER.xhtml"')
     write_fixture(directory / "zip-index-missing-case.epub", missing_case)
+    for name, algorithm in (("font-obfuscation-idpf.epub", "http://www.idpf.org/2008/embedding"),
+                            ("font-obfuscation-adobe.epub", "http://ns.adobe.com/pdf/enc#RC"),
+                            ("encrypted-content.epub", "http://www.w3.org/2001/04/xmlenc#aes128-cbc")):
+        encrypted = dict(indexed)
+        encrypted["META-INF/encryption.xml"] = (
+            '<encryption xmlns="urn:oasis:names:tc:opendocument:xmlns:container" '
+            'xmlns:enc="http://www.w3.org/2001/04/xmlenc#"><enc:EncryptedData>'
+            f'<enc:EncryptionMethod Algorithm="{algorithm}"/><enc:CipherData>'
+            '<enc:CipherReference URI="EPUB/font.ttf"/></enc:CipherData></enc:EncryptedData></encryption>')
+        encrypted["EPUB/font.ttf"] = b"\0" * 64
+        write_fixture(directory / name, encrypted)
+    for name, fallback in (("spine-svg-skip.epub", False), ("spine-svg-fallback.epub", True)):
+        foreign = dict(indexed)
+        manifest = '<item id="svg" href="cover.svg" media-type="image/svg+xml"' + (' fallback="c0"' if fallback else '') + '/>'
+        foreign["EPUB/package.opf"] = indexed["EPUB/package.opf"].replace('<manifest>', '<manifest>' + manifest).replace(
+            '<spine>', '<spine><itemref idref="svg"/>')
+        foreign["EPUB/cover.svg"] = '<svg xmlns="http://www.w3.org/2000/svg" width="2" height="2"/>'
+        write_fixture(directory / name, foreign)
     duplicate = directory / "zip-index-duplicate.epub"
     write_fixture(duplicate, indexed)
     with zipfile.ZipFile(duplicate, "a") as archive:

@@ -1039,6 +1039,22 @@ void ReaderApp::Impl::control(int id, PageTurnOrigin turn_origin) {
         open_account();
         draw_sync_settings();
         break;
+    case KeyK1: case KeyK2: case KeyK3: {
+        if (!begin_settings_edit(true)) return;
+        auto values = edit_snapshot.config.settings;
+        auto& slot = id == KeyK1 ? values.key_k1 : id == KeyK2 ? values.key_k2 : values.key_k3;
+        slot = next_key_action(slot);
+        if (!bookmark_io_ready()) return;
+        std::string detail;
+        if (store.apply_settings(edit_snapshot, values, false, detail) == StoreStatus::Ok) {
+            settings.key_k1 = values.key_k1;
+            settings.key_k2 = values.key_k2;
+            settings.key_k3 = values.key_k3;
+            message.clear();
+        } else message = tr("按键设置未保存，请检查 TF 卡。");
+        draw_input_settings();
+        break;
+    }
     case LibraryView: {
         if (!begin_settings_edit(true)) return;
         auto values = edit_snapshot.config.settings;
@@ -1281,7 +1297,7 @@ void ReaderApp::Impl::control(int id, PageTurnOrigin turn_origin) {
         else if (parameter == Indent)
             draft.indent_chars = std::clamp(draft.indent_chars + direction, 0, 2);
         else if (parameter == FontSize)
-            draft.font_size_px = std::clamp(draft.font_size_px + direction * 2, 28, 56);
+            draft.font_size_px = step_reader_font_size(draft.font_size_px, direction);
         else if (parameter == LineHeight)
             draft.line_height = std::clamp(draft.line_height + direction * .05, 1.35, 1.65);
         else
@@ -1335,6 +1351,53 @@ void ReaderApp::Impl::input(const AppInput &input) {
     if (!accepted || display.busy() || view == View::Sleeping || view == View::PowerOff)
         return;
     if (view == View::Onboarding) { onboarding_input(input); return; }
+    if (!input.touch && (input.event.input == Input::K1 || input.event.input == Input::K2 || input.event.input == Input::K3)) {
+        // Physical keys follow the user's mapping in settings.toml [keys]; remote Previous/Next stay fixed.
+        const auto& action = physical_key_action(input.event.input);
+        if (action == "none") return;
+        if (action == "home") {
+            if (!input.queued) go_home();
+            return;
+        }
+        AppInput mapped = input;
+        mapped.event.input = action == "prev_page" ? Input::K1 : action == "next_page" ? Input::K3 : Input::K2;
+        dispatch_input(mapped);
+        return;
+    }
+    dispatch_input(input);
+}
+
+void ReaderApp::Impl::go_home() {
+    if (view == View::Statistics || view == View::Dictionary || view == View::DictionarySettings ||
+        content_loading || image_viewing || view == View::TextEntry || view == View::Portal || usb_prepared) {
+        force_refresh();
+        return;
+    }
+    if (view == View::Library) {
+        if (folder.empty()) { force_refresh(); return; }
+        folder.clear();
+        library_page = 0;
+        scan_library(LibraryScanMode::Navigate);
+        draw_library();
+        overlay();
+        return;
+    }
+    if (has_book() && (view == View::Reading || view == View::Tools || view == View::Contents)) {
+        reset_contents_jump();
+        control(Library);
+        return;
+    }
+    if (view == View::Settings || view == View::Help || view == View::About || view == View::InputSettings ||
+        view == View::LanguageTimezoneSettings || view == View::BookDetails) {
+        message.clear();
+        draw_library();
+        overlay();
+        return;
+    }
+    back();
+}
+
+void ReaderApp::Impl::dispatch_input(const AppInput &input) {
     if (view == View::Statistics) {
         if (input.queued) return;
         if (!input.touch) {

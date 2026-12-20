@@ -97,6 +97,20 @@ bool valid_lock_screen_name(const std::string& name);
 /** StarDict metadata path relative to Dictionaries/, without traversal or hidden components. */
 bool valid_dictionary_id(const std::string& path);
 
+/** Reading font size limits for the on-device stepper. Below the fine-step threshold the stepper moves 1 px. */
+inline constexpr int kReaderFontSizeMinPx = 15;
+inline constexpr int kReaderFontSizeMaxPx = 56;
+inline constexpr int kReaderFontSizeFineStepBelowPx = 28;
+inline int step_reader_font_size(int size, int direction) {
+    const bool fine = direction < 0 ? size <= kReaderFontSizeFineStepBelowPx : size < kReaderFontSizeFineStepBelowPx;
+    const int next = size + direction * (fine ? 1 : 2);
+    return next < kReaderFontSizeMinPx ? kReaderFontSizeMinPx : next > kReaderFontSizeMaxPx ? kReaderFontSizeMaxPx : next;
+}
+
+inline bool valid_key_action(const std::string& action) {
+    return action == "prev_page" || action == "next_page" || action == "refresh" || action == "home" || action == "none";
+}
+
 struct ReaderSettings {
     i18n::Language language = i18n::Language::SimplifiedChinese;
     int timezone_offset_minutes = clock_time::default_offset_minutes;
@@ -123,6 +137,10 @@ struct ReaderSettings {
     std::string library_view = "list";
     std::string library_folders = "first";  // Global only: first or recent.
     std::string library_sort = "recent";  // Global only: recent, name or name_desc.
+    // Global only: physical key actions. prev_page, next_page, refresh, home or none.
+    std::string key_k1 = "prev_page";
+    std::string key_k2 = "refresh";
+    std::string key_k3 = "next_page";
     std::vector<std::string> dictionary_enabled;  // Global only; ordered metadata paths below Dictionaries/.
     bool onboarding_in_progress = false;
     bool onboarding_done = false;  // Global only; successful first-boot completion.
