@@ -210,7 +210,7 @@ enum Control {
     ContentsJumpDigit0, ContentsJumpDigit1, ContentsJumpDigit2, ContentsJumpDigit3, ContentsJumpDigit4,
     ContentsJumpDigit5, ContentsJumpDigit6, ContentsJumpDigit7, ContentsJumpDigit8, ContentsJumpDigit9,
     TimezoneChoiceBase = 58100,
-    KeyK1 = 59000, KeyK2, KeyK3, HomeBooks, HomeStyle, ScreenHome, UiSize, ContentsTab, BookmarksTab
+    KeyK1 = 59000, KeyK2, KeyK3, HomeBooks, HomeStyle, ScreenHome, UiSize, ContentsTab, BookmarksTab, LibrarySearch
 };
 static_assert(ContentsBookmarks < EntryBase);
 struct PageEffectChoice {
@@ -515,7 +515,7 @@ struct ReaderApp::Impl final : DisplayBackend {
     std::string join_error;
     bool join_unsaved = false;
     struct TextEntry {
-        enum class Field { None, WifiPassword, WifiName, Endpoint, Username, Password };
+        enum class Field { None, WifiPassword, WifiName, Endpoint, Username, Password, LibrarySearch };
         Field field = Field::None;
         std::string value;
         bool masked = false, shift = false;
@@ -577,6 +577,28 @@ struct ReaderApp::Impl final : DisplayBackend {
     bool sync_checked = false;
     std::string sync_status;
     LibraryListing library_listing;
+    /** Fork: library name filter (accent-insensitive), applied to the current folder listing. */
+    std::string library_search;
+    static std::string fold_search(const std::string& value) {
+        static constexpr std::u32string_view from =
+            U"àáảãạăằắẳẵặâầấẩẫậèéẻẽẹêềếểễệìíỉĩịòóỏõọôồốổỗộơờớởỡợùúủũụưừứửữựỳýỷỹỵđ"
+            U"ÀÁẢÃẠĂẰẮẲẴẶÂẦẤẨẪẬÈÉẺẼẸÊỀẾỂỄỆÌÍỈĨỊÒÓỎÕỌÔỒỐỔỖỘƠỜỚỞỠỢÙÚỦŨỤƯỪỨỬỮỰỲÝỶỸỴĐ";
+        static constexpr std::string_view to =
+            "aaaaaaaaaaaaaaaaaeeeeeeeeeeeiiiiiooooooooooooooooouuuuuuuuuuuyyyyyd"
+            "aaaaaaaaaaaaaaaaaeeeeeeeeeeeiiiiiooooooooooooooooouuuuuuuuuuuyyyyyd";
+        static_assert(from.size() == to.size());
+        std::string folded;
+        for (auto scalar : decode_utf8(value)) {
+            if (scalar >= 0x300 && scalar <= 0x36f) continue;
+            const auto at = from.find(scalar);
+            if (at != std::u32string_view::npos) folded += to[at];
+            else if (scalar < 0x80) folded += static_cast<char>(std::tolower(static_cast<unsigned char>(scalar)));
+            else if (scalar < 0x800) { folded += static_cast<char>(0xC0 | (scalar >> 6)); folded += static_cast<char>(0x80 | (scalar & 0x3F)); }
+            else if (scalar < 0x10000) { folded += static_cast<char>(0xE0 | (scalar >> 12)); folded += static_cast<char>(0x80 | ((scalar >> 6) & 0x3F)); folded += static_cast<char>(0x80 | (scalar & 0x3F)); }
+            else { folded += static_cast<char>(0xF0 | (scalar >> 18)); folded += static_cast<char>(0x80 | ((scalar >> 12) & 0x3F)); folded += static_cast<char>(0x80 | ((scalar >> 6) & 0x3F)); folded += static_cast<char>(0x80 | (scalar & 0x3F)); }
+        }
+        return folded;
+    }
     enum class LibraryListingRefresh { Scan, Reorder, ReorderVisible };
     bool library_listing_dirty = false;
     LibraryListingRefresh library_listing_refresh = LibraryListingRefresh::Scan;

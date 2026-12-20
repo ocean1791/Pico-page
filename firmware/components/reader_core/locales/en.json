@@ -1509,5 +1509,8 @@
   "系统字号": "System text size",
   "菜单与书库文字，不影响正文": "Menus and library; book text unchanged",
   "小": "Small",
-  "中": "Medium"
+  "中": "Medium",
+  "搜索书籍": "Search books",
+  "输入书名，可不带声调": "Type a title; accents optional",
+  "只搜索当前书库文件夹。": "Searches the current folder only."
 }

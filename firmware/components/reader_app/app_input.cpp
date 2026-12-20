@@ -94,7 +94,8 @@ void ReaderApp::Impl::back() {
             open_entry(TextEntry::Field::WifiName, join_draft.ssid);
             return;
         }
-        if (field == TextEntry::Field::WifiPassword || field == TextEntry::Field::WifiName) {
+        if (field == TextEntry::Field::LibrarySearch) draw_library();
+        else if (field == TextEntry::Field::WifiPassword || field == TextEntry::Field::WifiName) {
             leave_join(join_origin);
             draw_wifi();
         } else draw_sync_settings();
@@ -569,7 +570,16 @@ void ReaderApp::Impl::show_source_byte_jump(std::size_t start) {
 
 void ReaderApp::Impl::fork_control(int id) {
     switch (id) {
+    case LibrarySearch:
+        if (!library_search.empty()) {
+            library_search.clear();
+            library_page = 0;
+            scan_library();
+            draw_library();
+        } else open_entry(TextEntry::Field::LibrarySearch, "");
+        return;
     case HomeBooks:
+        library_search.clear();
         library_browse = true;
         library_page = 0;
         draw_library();
@@ -641,7 +651,7 @@ void ReaderApp::Impl::fork_control(int id) {
 }
 
 void ReaderApp::Impl::control(int id, PageTurnOrigin turn_origin) {
-    if (id >= KeyK1 && id <= UiSize) { fork_control(id); return; }
+    if ((id >= KeyK1 && id <= UiSize) || id == LibrarySearch) { fork_control(id); return; }
     if (id == ContentsTab || id == BookmarksTab) {
         if (view == View::Contents) { control(id == BookmarksTab ? ContentsBookmarks : ContentsToc, turn_origin); return; }
         contents_bookmarks = id == BookmarksTab;

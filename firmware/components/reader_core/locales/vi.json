@@ -1509,5 +1509,8 @@
   "系统字号": "Cỡ chữ hệ thống",
   "菜单与书库文字，不影响正文": "Menu và thư viện, không đổi chữ trong sách",
   "小": "Bé",
-  "中": "Vừa"
+  "中": "Vừa",
+  "搜索书籍": "Tìm sách",
+  "输入书名，可不带声调": "Gõ tên sách, không cần dấu",
+  "只搜索当前书库文件夹。": "Chỉ tìm trong thư mục đang mở."
 }

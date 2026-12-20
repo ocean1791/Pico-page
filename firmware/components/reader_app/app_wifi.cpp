@@ -215,11 +215,14 @@ void ReaderApp::Impl::draw_entry() {
     case TextEntry::Field::Endpoint:
         title = tr("服务地址"); prompt = tr("KOReader 同步服务地址"); hint = tr("自建服务填写完整地址，含端口。");
         break;
+    case TextEntry::Field::LibrarySearch:
+        title = tr("搜索书籍"); prompt = tr("输入书名，可不带声调"); hint = tr("只搜索当前书库文件夹。");
+        break;
     case TextEntry::Field::Username: title = tr("账户"); prompt = tr("KOReader 同步账户"); hint = tr("区分大小写。"); break;
     default: title = tr("密码"); prompt = tr("KOReader 同步密码"); hint = tr("设备只保存密码的 MD5，与 KOReader 相同。");
     }
     if (entry.value.size() >= entry_limit() && entry_ready()) hint = tr("已到长度上限。");
-    header(title, Back, wifi ? tr("网络") : tr("同步"));
+    header(title, Back, wifi ? tr("网络") : entry.field == TextEntry::Field::LibrarySearch ? tr("书库") : tr("同步"));
     text(prompt, 36, 132, 24, 612, 3);
     outline(24, 176, 636, 88);
     ui.set_pixel_size(34);
@@ -316,6 +319,13 @@ void ReaderApp::Impl::entry_done() {
         account.endpoint = endpoint;
         break;
     }
+    case TextEntry::Field::LibrarySearch:
+        entry = {};
+        library_search = value;
+        library_page = 0;
+        scan_library();
+        draw_library(); overlay();
+        return;
     case TextEntry::Field::Username:
         account.changed = account.changed || value != account.username;
         account.username = value;

@@ -70,6 +70,14 @@ void ReaderApp::Impl::draw_library_problem(int top) {
 
 void ReaderApp::Impl::adopt_library_listing(LibraryListing listing, const ReaderSettings& options) {
     library_listing = std::move(listing);
+    if (!library_search.empty()) {
+        const auto query = fold_search(library_search);
+        auto& entries = library_listing.entries;
+        entries.erase(std::remove_if(entries.begin(), entries.end(), [&](const Entry& entry) {
+            return fold_search(entry.name).find(query) == std::string::npos;
+        }), entries.end());
+        library_listing.omitted_entry.reset();
+    }
     library_listing_dirty = false;
     library_listing_refresh = LibraryListingRefresh::Scan;
     const auto& roots = options.library_roots;
@@ -279,8 +287,9 @@ void ReaderApp::Impl::draw_library(bool decode, bool keep_cover_attempts) {
         return;
     }
     const bool dashboard_browse = folder.empty() && settings.library_home == "dashboard";
-    if (dashboard_browse) header(tr("书库"), Back, tr("书库"));
-    else if (folder.empty()) header(tr("书库"), 0, "", card_available ? 212 : 388);
+    const std::string library_title = library_search.empty() ? std::string(tr("书库")) : "“" + library_search + "”";
+    if (dashboard_browse) header(library_title, Back, tr("书库"), 560);
+    else if (folder.empty()) header(library_title, 0, "", card_available ? 160 : 388);
     else {
         const auto slash = folder.find_last_of('/');
         const auto parent = slash == std::string::npos ? "" : folder.substr(0, slash);
@@ -288,6 +297,19 @@ void ReaderApp::Impl::draw_library(bool decode, bool keep_cover_attempts) {
         header(basename(folder), Back, parent_is_library ? tr("书库") : basename(parent), 388, &font,
                parent_is_library ? nullptr : &font);
         hits.back() = {0, 0, 396, 104, Back};
+    }
+    if (folder.empty() && card_available) {
+        // Fork: search button (magnifier), or a clear button while a search is active.
+        const int cx = dashboard_browse ? 620 : 186, cy = dashboard_browse ? 62 : 52;
+        ring(cx, cy, 30, 2);
+        if (library_search.empty()) {
+            ring(cx - 4, cy - 4, 10, 3);
+            canvas.line(cx + 4, cy + 4, cx + 12, cy + 12, 1, 4);
+        } else {
+            canvas.line(cx - 10, cy - 10, cx + 10, cy + 10, 1, 3);
+            canvas.line(cx - 10, cy + 10, cx + 10, cy - 10, 1, 3);
+        }
+        hits.push_back({cx - 38, 0, 76, 104, LibrarySearch});
     }
     if (folder.empty() && card_available && !dashboard_browse) {
         canvas.line(224, 0, 224, 102, 1, 2);
@@ -309,7 +331,7 @@ void ReaderApp::Impl::draw_library(bool decode, bool keep_cover_attempts) {
         return;
     }
     int top = 104;
-    if (card_available && library_resume()) {
+    if (card_available && library_resume() && library_search.empty()) {
         constexpr int resume_top = 128, resume_height = 206;
         std::string position;
         if (has_book() && page.end > page.start) position = chapter_label() + " · " + book_percent();
