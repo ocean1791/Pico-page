@@ -1,1 +1,1 @@
-Temporary diagnostic build (serial PP protocol, perf metrics) of feature/readpico-vi fe9fa40 for on-device timing. Not for daily use.
+Temporary diagnostic build (serial PP protocol, perf metrics) of feature/readpico-vi a63436a: Gray8 page turns, Picco library, centred chapter titles. Flash app at 0x10000 and ota_data_initial.bin at 0xe10000, no erase. Not for daily use.
