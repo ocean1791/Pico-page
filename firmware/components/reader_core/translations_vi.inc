@@ -1042,6 +1042,7 @@
     {"每页", "Mỗi trang"},
     {"每页执行全刷，减少残影", "Làm mới toàn bộ mỗi trang, giảm bóng mờ"},
     {"水波纹", "Gợn sóng"},
+    {"没有书签", "Không có dấu trang"},
     {"没有保存到 TF 卡，仍要", "Chưa lưu vào thẻ TF. Vẫn muốn "},
     {"没有保存到 TF 卡，没有重启。", "Chưa lưu vào thẻ TF. Thiết bị chưa khởi động lại."},
     {"没有发现网络。", "Không tìm thấy mạng."},

@@ -109,6 +109,19 @@ void ReaderApp::Impl::draw_bookmarks(int list_top) {
     constexpr auto per_page = bookmarks_per_screen;
     const auto &items = bookmarks.bookmarks;
     const auto problem = bookmark_problem();
+    if (picco() && problem.empty() && items.empty()) {
+        // Picco empty state: dotted bookmark illustration and a short caption.
+        const int cx = 342, top = list_top + 70, w = 96, h = 132;
+        for (int y = 0; y < h; y += 7)
+            for (int x = 0; x < w; x += 7) {
+                const int notch = h - 36 + std::abs(x - w / 2) * 36 / (w / 2);
+                if (y > notch) continue;
+                canvas.fill_rect(cx - w / 2 + x, top + y, 4, 4, 1);
+            }
+        center(tr("没有书签"), 0, top + h + 36, 684, 22, 3);
+        footer_bar("");
+        return;
+    }
     if (!problem.empty() || items.empty()) {
         wrapped(problem.empty() ? tr("还没有书签。在正文工具页点右上角的「加书签」，可标记当前页。") : problem,
                 36, list_top + 40, 612, 24, true, 3);

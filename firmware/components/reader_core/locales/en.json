@@ -1513,5 +1513,6 @@
   "搜索书籍": "Search books",
   "输入书名，可不带声调": "Type a title; accents optional",
   "只搜索当前书库文件夹。": "Searches the current folder only.",
-  "换行": "Line breaks"
+  "换行": "Line breaks",
+  "没有书签": "No bookmarks"
 }

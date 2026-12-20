@@ -1042,6 +1042,7 @@
     {"每页", "Every page"},
     {"每页执行全刷，减少残影", "Full refresh every page to reduce ghosting"},
     {"水波纹", "Ripple"},
+    {"没有书签", "No bookmarks"},
     {"没有保存到 TF 卡，仍要", "Not saved to the microSD card. Still "},
     {"没有保存到 TF 卡，没有重启。", "Not saved to the microSD card. The device did not restart."},
     {"没有发现网络。", "No networks found."},

@@ -2705,6 +2705,37 @@ struct ReaderApp::Impl final : DisplayBackend {
         if (!panel_background(502 - panel_strip)) return;
         tabs(502, Refresh);
         const auto &values = edit_snapshot.config.settings;
+        if (picco()) {
+            constexpr int row_height = 84;
+            int y = 602;
+            const auto radio_row = [&](int id, const char* label, const char* hint, bool selected) {
+                text(tr(label), 36, y + 12, 26, 480);
+                text(tr(hint), 36, y + 48, 20, 520, 3);
+                ring(620, y + row_height / 2, 16, 2);
+                if (selected) for (int dy = -8; dy <= 8; ++dy) for (int dx = -8; dx <= 8; ++dx)
+                    if (dx * dx + dy * dy <= 64) canvas.pixel(620 + dx, y + row_height / 2 + dy, 1);
+                dotted_rule(36, 647, y + row_height - 2);
+                hits.push_back({24, y, 636, row_height, id});
+                y += row_height;
+            };
+            const auto nav_row = [&](int id, const std::string& label, const std::string& value) {
+                text(label, 36, top_for_middle(ui, 26, y + row_height / 2), 26, 360);
+                const int w = std::min(220, text_width(value, 22));
+                text(value, 600 - w, top_for_middle(ui, 22, y + row_height / 2), 22, w, 3);
+                if (id) ui_icon(ui_icons::kCaretRight, 628, y + row_height / 2, 1);
+                dotted_rule(36, 647, y + row_height - 2);
+                if (id) hits.push_back({24, y, 636, row_height, id});
+                y += row_height;
+            };
+            radio_row(RefreshClear, "清晰", "每页执行全刷，减少残影", values.refresh_preset == "clear");
+            radio_row(RefreshBalanced, "均衡", "灰阶更新，定期全刷", values.refresh_preset == "balanced");
+            radio_row(RefreshFast, "快速", "优先响应速度，可能更易留痕", values.refresh_preset == "fast");
+            nav_row(values.refresh_preset == "clear" ? 0 : RefreshInterval, tr("自动全刷间隔"),
+                    values.refresh_preset == "clear" ? std::string(tr("每页")) : refresh_interval_label(values));
+            nav_row(PageEffects, tr("翻页效果"), "");
+            nav_row(FullRefresh, tr("立即全刷"), "");
+            return;
+        }
         choice(RefreshClear, tr("清晰"), tr("每页执行全刷，减少残影"), 616, values.refresh_preset == "clear");
         choice(RefreshBalanced, tr("均衡"), tr("灰阶更新，定期全刷"), 752, values.refresh_preset == "balanced");
         choice(RefreshFast, tr("快速"), tr("优先响应速度，可能更易留痕"), 884, values.refresh_preset == "fast");
