@@ -170,10 +170,11 @@ void ReaderApp::Impl::reading_header(bool panel) {
     canvas.line(0, 103, 683, 103, 1, 3);
 }
 
-void ReaderApp::Impl::tool_icon(int id, int cx, int cy) {
-    const std::uint8_t* icon = id == Contents ? ui_icons::kList : id == Typography ? ui_icons::kTextAa
+void ReaderApp::Impl::tool_icon(int id, int cx, int cy, std::uint8_t gray, std::uint8_t background) {
+    const std::uint8_t* icon = id == Contents || id == ContentsTab ? ui_icons::kList : id == Typography ? ui_icons::kTextAa
+        : id == BookmarksTab ? ui_icons::kBookmark
         : id == Sync ? ui_icons::kRefresh : id == Refresh ? ui_icons::kSliders : ui_icons::kContrast;
-    ui_icon(icon, cx, cy, 1);
+    ui_icon(icon, cx, cy, gray, ui_icons::kSize, background);
 }
 
 }

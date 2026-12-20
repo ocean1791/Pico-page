@@ -78,17 +78,10 @@ bool ReaderApp::Impl::finish_bookmark(bool redraw) {
 }
 
 void ReaderApp::Impl::draw_toolbar() {
-    canvas.fill_rect(0, toolbar_top, 684, 136, 15);
+    // Fork: Boox-style icon tab bar; opening a tab shows the same bar on top of its panel.
+    canvas.fill_rect(0, toolbar_top, 684, 1216 - toolbar_top, 15);
     canvas.line(0, toolbar_top, 683, toolbar_top, 1, 3);
-    for (int i = 0; i < 5; ++i) {
-        const int x = i * 137, width = std::min(137, 684 - x);
-        if (i) for (int y = toolbar_top + 12; y < 1204; y += 4) canvas.fill_rect(x, y, 2, 2, 3);
-        tool_icon(kToolbarIds[i], x + 68, 1126);
-        const auto label = kToolbarIds[i] == Refresh && text_width(tr(kToolbarLabels[i]), 28) > width - 16
-            ? tr("模式") : tr(kToolbarLabels[i]);
-        center(label, x, 1160, width, 28);
-        hits.push_back({x, toolbar_top, width, 136, kToolbarIds[i]});
-    }
+    icon_tab_bar(toolbar_top + 8, 0, kToolbarIds, 5, 120);
 }
 
 void ReaderApp::Impl::draw_tools() {

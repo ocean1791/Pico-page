@@ -254,17 +254,17 @@ void ReaderApp::Impl::draw_typography(bool prepare_images) {
         text(label, x + 20, top_for_middle(ui, 24, y + 28), 24, width, 3);
         text(value, x + 20, top_for_middle(ui, 28, y + 60), 28, width, 1, true);
     };
-    const auto zone_divider = [&](int x, int y) { canvas.fill_rect(x, y, 2, card_height, 1); };
     const auto stepper_card = [&](int x, int y, const std::string& label, const std::string& value,
                                   int less_id, int more_id, bool can_less, bool can_more) {
         outline(x, y, card_width, card_height, 2);
         card_text(x, y, label, value, card_width - 2 * zone_width - 28);
         const int less_x = x + card_width - 2 * zone_width, more_x = x + card_width - zone_width;
-        zone_divider(less_x, y);
-        zone_divider(more_x, y);
-        const int glyph_top = top_for_middle(ui, 40, y + card_height / 2);
-        center("−", less_x, glyph_top, zone_width, 40, can_less ? 1 : 5);
-        center("+", more_x, glyph_top, zone_width, 40, can_more ? 1 : 5);
+        // Fork: round −/+ buttons.
+        const int cy = y + card_height / 2, radius = std::min(zone_width, card_height) / 2 - 10;
+        ring(less_x + zone_width / 2, cy, radius, 2, can_less ? 1 : 5);
+        ring(more_x + zone_width / 2, cy, radius, 2, can_more ? 1 : 5);
+        ui_icon(ui_icons::kMinus, less_x + zone_width / 2, cy, can_less ? 1 : 5);
+        ui_icon(ui_icons::kPlus, more_x + zone_width / 2, cy, can_more ? 1 : 5);
         if (can_less) hits.push_back({less_x, y, zone_width, card_height, less_id});
         if (can_more) hits.push_back({more_x, y, zone_width, card_height, more_id});
     };

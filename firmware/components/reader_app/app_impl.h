@@ -210,7 +210,7 @@ enum Control {
     ContentsJumpDigit0, ContentsJumpDigit1, ContentsJumpDigit2, ContentsJumpDigit3, ContentsJumpDigit4,
     ContentsJumpDigit5, ContentsJumpDigit6, ContentsJumpDigit7, ContentsJumpDigit8, ContentsJumpDigit9,
     TimezoneChoiceBase = 58100,
-    KeyK1 = 59000, KeyK2, KeyK3, HomeBooks, HomeStyle, ScreenHome, UiSize
+    KeyK1 = 59000, KeyK2, KeyK3, HomeBooks, HomeStyle, ScreenHome, UiSize, ContentsTab, BookmarksTab
 };
 static_assert(ContentsBookmarks < EntryBase);
 struct PageEffectChoice {
@@ -1360,14 +1360,32 @@ struct ReaderApp::Impl final : DisplayBackend {
         if (id && !disabled) hits.push_back({24, y, 636, height, id});
     }
     // Phosphor masks (4-bit alpha) composited onto the white panel.
-    void ui_icon(const std::uint8_t* mask, int cx, int cy, std::uint8_t gray = 1, int size = ui_icons::kSize) {
+    void ui_icon(const std::uint8_t* mask, int cx, int cy, std::uint8_t gray = 1, int size = ui_icons::kSize,
+                 std::uint8_t background = 15) {
         for (int y = 0; y < size; ++y)
             for (int x = 0; x < size; ++x) {
                 const int offset = y * size + x;
                 const int alpha = (mask[offset / 2] >> ((offset % 2) * 4)) & 15;
                 if (alpha) canvas.pixel(cx - size / 2 + x, cy - size / 2 + y,
-                                        static_cast<std::uint8_t>(15 - alpha * (15 - gray) / 15));
+                                        static_cast<std::uint8_t>(background + alpha * (gray - background) / 15));
             }
+    }
+    /** Fork: Boox-style icon tab bar. Active tab is drawn inverted. */
+    // Hit positions keep upstream's tab and toolbar order so touch targets stay where they were.
+    static constexpr int kPanelTabIds[] = {Contents, Typography, Sync, Refresh};
+    void icon_tab_bar(int top, int active, const int* ids = kPanelTabIds, int count = 4, int height = 100) {
+        canvas.fill_rect(0, top, 684, height, 15);
+        for (int i = 0; i < count; ++i) {
+            const int x = i * 684 / count, width = (i + 1) * 684 / count - x;
+            const bool on = ids[i] == active;
+            if (on) canvas.fill_rect(x, top, width, height, 1);
+            else if (i && ids[i - 1] != active)
+                for (int y = top + 16; y < top + height - 16; y += 4) canvas.fill_rect(x, y, 2, 2, 3);
+            tool_icon(ids[i], x + width / 2, top + height / 2, on ? 15 : 1, on ? 1 : 15);
+            hits.push_back({x, top, width, height, ids[i]});
+        }
+        canvas.line(0, top, 683, top, 1, 2);
+        canvas.line(0, top + height - 1, 683, top + height - 1, 1, 2);
     }
     void ring(int cx, int cy, int radius, int weight = 2, std::uint8_t gray = 1) {
         const int outer = radius * radius, inner = (radius - weight) * (radius - weight);
@@ -1649,27 +1667,14 @@ struct ReaderApp::Impl final : DisplayBackend {
     }
     int typography_strip_top() const { return typography_tabs_top() - panel_strip; }
     void tabs(int top, int active) {
-        const int ids[] = {Contents, Typography, Sync, Refresh};
-        const char *names[] = {tr("目录"), tr("排版"), tr("同步"), tr("刷新模式")};
-        canvas.fill_rect(0, top - panel_strip, 684, panel_strip + 100, 15);
+        canvas.fill_rect(0, top - panel_strip, 684, panel_strip, 15);
         canvas.line(0, top - panel_strip, 683, top - panel_strip, 1, 3);
-        const auto collapse_label = tr("收起");
-        const int collapse_width = text_width(collapse_label, 24);
-        text(collapse_label, 622 - collapse_width, top_for_middle(ui, 24, top - panel_strip / 2), 24, collapse_width, 3);
-        canvas.line(634, top - 32, 641, top - 25, 3, 2);
-        canvas.line(641, top - 25, 648, top - 32, 3, 2);
+        // Collapse handle: a caret centred in the strip.
+        ui_icon(ui_icons::kCaretDown, 342, top - panel_strip / 2, 3);
         hits.push_back({0, top - panel_strip, 684, panel_strip, Back});
-        for (int i = 0; i < 4; ++i) {
-            const int x = i * 171;
-            if (ids[i] == active) canvas.fill_rect(x + 40, top + 86, 171 - 80, 3, 1);
-            const auto label = ids[i] == Refresh && text_width(names[i], 28) > 155 ? tr("模式") : names[i];
-            center(label, x, top_for_middle(ui, 28, top + 50), 171, 28, 1, ids[i] == active);
-            hits.push_back({x, top, 171, 100, ids[i]});
-        }
-        canvas.line(0, top, 683, top, 1, 2);
-        canvas.line(0, top + 99, 683, top + 99, 1, 2);
+        icon_tab_bar(top, active);
     }
-    void tool_icon(int id, int cx, int cy);
+    void tool_icon(int id, int cx, int cy, std::uint8_t gray = 1, std::uint8_t background = 15);
     void note(const std::string &value, int y = 1020) {
         text(value, 36, y, 24, 612, 3);
     }

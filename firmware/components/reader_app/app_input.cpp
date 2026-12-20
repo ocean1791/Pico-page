@@ -642,6 +642,15 @@ void ReaderApp::Impl::fork_control(int id) {
 
 void ReaderApp::Impl::control(int id, PageTurnOrigin turn_origin) {
     if (id >= KeyK1 && id <= UiSize) { fork_control(id); return; }
+    if (id == ContentsTab || id == BookmarksTab) {
+        if (view == View::Contents) { control(id == BookmarksTab ? ContentsBookmarks : ContentsToc, turn_origin); return; }
+        contents_bookmarks = id == BookmarksTab;
+        if (contents_bookmarks) {
+            const auto present = page_bookmarks();
+            bookmark_page = present.empty() ? 0 : present.front() / bookmarks_per_screen;
+        }
+        id = Contents;
+    }
     if (counting_job && counting_job->request.statistics &&
         (id == ManageConfirm || id == DetailDelete || id == DetailReset || id == Library || id == SaveRetry ||
          (view != View::Reading && (save_job || bookmark_job)))) {
