@@ -1505,5 +1505,9 @@
   "封面主页": "Cover home",
   "屏幕主页按钮": "On-screen home button",
   "需先设置实体主页键": "Map a hardware key to home first",
-  "请先把一个按键设为“回到书库”。": "Set a hardware key to \"Library\" first."
+  "请先把一个按键设为“回到书库”。": "Set a hardware key to \"Library\" first.",
+  "系统字号": "System text size",
+  "菜单与书库文字，不影响正文": "Menus and library; book text unchanged",
+  "小": "Small",
+  "中": "Medium"
 }

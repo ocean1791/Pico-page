@@ -588,6 +588,19 @@ void ReaderApp::Impl::fork_control(int id) {
         draw_input_settings();
         break;
     }
+    case UiSize: {
+        if (!begin_settings_edit(true)) return;
+        auto values = edit_snapshot.config.settings;
+        values.ui_size = values.ui_size == "small" ? "medium" : "small";
+        if (!bookmark_io_ready()) return;
+        std::string detail;
+        if (store.apply_settings(edit_snapshot, values, false, detail) == StoreStatus::Ok) {
+            settings.ui_size = values.ui_size;
+            message.clear();
+        } else message = tr("按键设置未保存，请检查 TF 卡。");
+        draw_input_settings();
+        break;
+    }
     case ScreenHome: {
         if (!begin_settings_edit(true)) return;
         auto values = edit_snapshot.config.settings;
@@ -628,7 +641,7 @@ void ReaderApp::Impl::fork_control(int id) {
 }
 
 void ReaderApp::Impl::control(int id, PageTurnOrigin turn_origin) {
-    if (id >= KeyK1 && id <= ScreenHome) { fork_control(id); return; }
+    if (id >= KeyK1 && id <= UiSize) { fork_control(id); return; }
     if (counting_job && counting_job->request.statistics &&
         (id == ManageConfirm || id == DetailDelete || id == DetailReset || id == Library || id == SaveRetry ||
          (view != View::Reading && (save_job || bookmark_job)))) {

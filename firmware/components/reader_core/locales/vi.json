@@ -1505,5 +1505,9 @@
   "封面主页": "Trang bìa",
   "屏幕主页按钮": "Nút Home trên màn hình",
   "需先设置实体主页键": "Cần đặt một phím cứng là Home trước",
-  "请先把一个按键设为“回到书库”。": "Hãy đặt một phím cứng thành \"Về thư viện\" trước."
+  "请先把一个按键设为“回到书库”。": "Hãy đặt một phím cứng thành \"Về thư viện\" trước.",
+  "系统字号": "Cỡ chữ hệ thống",
+  "菜单与书库文字，不影响正文": "Menu và thư viện, không đổi chữ trong sách",
+  "小": "Bé",
+  "中": "Vừa"
 }

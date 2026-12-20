@@ -85,7 +85,7 @@ bool apply(toml_datum_t table, bool book, ReaderSettings& settings, ConfigDiagno
         !allowed_fields(toml_get(table, "display"), {"refresh_preset", "balanced_full_refresh_pages", "fast_full_refresh_pages"}, "display", diagnostic) ||
         !allowed_fields(toml_get(table, "library"), {"roots", "view", "sort", "folders", "home"}, "library", diagnostic) ||
         !allowed_fields(toml_get(table, "dictionary"), {"enabled"}, "dictionary", diagnostic) ||
-        !allowed_fields(toml_get(table, "system"), {"language", "timezone"}, "system", diagnostic) ||
+        !allowed_fields(toml_get(table, "system"), {"language", "timezone", "ui_size"}, "system", diagnostic) ||
         !allowed_fields(toml_get(table, "onboarding"), {"done", "in_progress"}, "onboarding", diagnostic) ||
         !allowed_fields(toml_get(table, "statistics"), {"enabled", "minimum_seconds", "maximum_seconds", "language"}, "statistics", diagnostic) ||
         !allowed_fields(toml_get(table, "network"), {"wifi_enabled"}, "network", diagnostic) ||
@@ -323,6 +323,12 @@ bool apply(toml_datum_t table, bool book, ReaderSettings& settings, ConfigDiagno
         if (!string_value(value, action) || !valid_key_action(action)) return false;
         (field[6] == '1' ? settings.key_k1 : field[6] == '2' ? settings.key_k2 : settings.key_k3) = action;
     }
+    value = toml_seek(table, "system.ui_size");
+    if (value.type != TOML_UNKNOWN) {
+        diagnostic.field = "system.ui_size";
+        diagnostic.detail = "expected small or medium";
+        if (!string_value(value, settings.ui_size) || (settings.ui_size != "small" && settings.ui_size != "medium")) return false;
+    }
     value = toml_seek(table, "keys.screen_home");
     if (value.type != TOML_UNKNOWN) {
         diagnostic.field = "keys.screen_home";
@@ -448,6 +454,7 @@ SettingValues setting_values(const ReaderSettings& values, bool global = false) 
         fields.emplace_back("keys.k2", quoted(values.key_k2));
         fields.emplace_back("keys.k3", quoted(values.key_k3));
         fields.emplace_back("keys.screen_home", values.screen_home ? "true" : "false");
+        fields.emplace_back("system.ui_size", quoted(values.ui_size));
         fields.emplace_back("power.auto_sleep_minutes", std::to_string(values.auto_sleep_minutes));
         fields.emplace_back("power.sleep_screen", quoted(values.sleep_screen));
         fields.emplace_back("power.sleep_image", quoted(values.sleep_image));
@@ -681,7 +688,7 @@ StoreStatus save_settings(const std::string& root, const SettingsSnapshot& snaps
                        values.library_view != effective.library_view ||
                        values.library_sort != effective.library_sort ||
                        values.library_folders != effective.library_folders || values.library_home != effective.library_home ||
-                       values.key_k1 != effective.key_k1 || values.key_k2 != effective.key_k2 || values.key_k3 != effective.key_k3 || values.screen_home != effective.screen_home ||
+                       values.key_k1 != effective.key_k1 || values.key_k2 != effective.key_k2 || values.key_k3 != effective.key_k3 || values.screen_home != effective.screen_home || values.ui_size != effective.ui_size ||
                        values.dictionary_enabled != effective.dictionary_enabled ||
                        values.statistics != effective.statistics ||
                        values.wifi_enabled != effective.wifi_enabled ||

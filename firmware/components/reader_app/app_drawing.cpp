@@ -9,6 +9,7 @@ void ReaderApp::Impl::text(const std::string &value, int x, int top, int size, i
 
 void ReaderApp::Impl::text(graphics::Font& font, const std::string& value, int x, int top, int size,
           int max_width, std::uint8_t gray, bool bold) {
+    size = ui_px(font, size);
     const FontSizeRestore restore(font, &font == &body);
     if (!font.set_pixel_size(size))
         return;
@@ -41,6 +42,7 @@ int ReaderApp::Impl::title_lines(const std::string &value, int x, int y, int wid
 
 int ReaderApp::Impl::title_lines(graphics::Font& font, const std::string &value, int x, int y, int width, int size,
                                 bool bold, int max_rows, std::uint8_t gray, bool draw, bool centered) {
+    size = ui_px(font, size);
     const FontSizeRestore restore(font, &font == &body);
     if (!font.set_pixel_size(size)) return 0;
     const auto metrics = font.metrics();

@@ -210,7 +210,7 @@ enum Control {
     ContentsJumpDigit0, ContentsJumpDigit1, ContentsJumpDigit2, ContentsJumpDigit3, ContentsJumpDigit4,
     ContentsJumpDigit5, ContentsJumpDigit6, ContentsJumpDigit7, ContentsJumpDigit8, ContentsJumpDigit9,
     TimezoneChoiceBase = 58100,
-    KeyK1 = 59000, KeyK2, KeyK3, HomeBooks, HomeStyle, ScreenHome
+    KeyK1 = 59000, KeyK2, KeyK3, HomeBooks, HomeStyle, ScreenHome, UiSize
 };
 static_assert(ContentsBookmarks < EntryBase);
 struct PageEffectChoice {
@@ -1309,7 +1309,12 @@ struct ReaderApp::Impl final : DisplayBackend {
         return rows * line;
     }
     int text_width(const std::string &value, int size) { return text_width(ui, value, size); }
+    /** Fork: system text size. "small" draws interface text at 7/8 size; reading text is unaffected. */
+    int ui_px(const graphics::Font& font, int size) const {
+        return settings.ui_size == "small" && (&font == &ui || &font == &library_font) ? std::max(12, (size * 7 + 4) / 8) : size;
+    }
     int text_width(graphics::Font& font, const std::string &value, int size) {
+        size = ui_px(font, size);
         const FontSizeRestore restore(font, &font == &body);
         if (!font.set_pixel_size(size)) return 0;
         int length = 0;
@@ -1318,6 +1323,7 @@ struct ReaderApp::Impl final : DisplayBackend {
         return length;
     }
     int top_for_middle(graphics::Font& font, int size, int middle, bool bold = false) {
+        size = ui_px(font, size);
         const FontSizeRestore restore(font, &font == &body);
         if (!font.set_pixel_size(size)) return middle - size / 2;
         int above = 0, rows = 0;
@@ -3325,6 +3331,7 @@ struct ReaderApp::Impl final : DisplayBackend {
         value_row(KeyK3, tr("右键"), tr("点按切换动作"), key_action_name(values.key_k3), 544, 104, false, false);
         value_row(ScreenHome, tr("屏幕主页按钮"), tr("需先设置实体主页键"),
                   values.screen_home || !hardware_home_key(values) ? tr("显示") : tr("隐藏"), 752, 104, false, false);
+        value_row(UiSize, tr("系统字号"), tr("菜单与书库文字，不影响正文"), values.ui_size == "small" ? tr("小") : tr("中"), 856, 104, false, false);
         footer_bar(notice());
     }
     void open_account() {

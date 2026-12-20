@@ -152,6 +152,8 @@ struct ReaderSettings {
     std::string key_k3 = "next_page";
     /** Draw the on-screen home button; ignored while no hardware key is mapped to home. */
     bool screen_home = true;
+    /** Interface text size: "medium" (upstream) or "small". */
+    std::string ui_size = "medium";
     // Global only: dashboard (home screen with the current book and a 2x2 menu) or classic (library first).
 #ifdef ESP_PLATFORM
     std::string library_home = "dashboard";
