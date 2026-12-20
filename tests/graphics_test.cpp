@@ -649,7 +649,7 @@ int main(int argc, char** argv) {
                             [](const PositionedGlyph& glyph) { return glyph.index == 5; }));
         spec.width = content + space + 1;
         const auto wide_gap = layout_page(font, U"ab cd ef", 0, spec);
-        assert(wide_gap.error.empty() && wide_gap.lines[0].end == 6 && right(wide_gap, 4) == spec.left + content + space);
+        assert(wide_gap.error.empty() && wide_gap.lines[0].end == 6 && right(wide_gap, 4) == spec.left + spec.width);
 
         spec.width = width(U"ab cd ef") - 1;
         const auto compressed = layout_page(font, U"ab cd ef gh ij", 0, spec);

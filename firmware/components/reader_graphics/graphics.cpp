@@ -1369,9 +1369,11 @@ Page layout_page(Font& font, std::u32string_view text, std::size_t start, const 
         const int justify_gaps = line.content_gaps();
         const bool justify = alignment == TextAlign::Justify && !newline && end < text.size() && justify_gaps;
         const bool english_line = english_justification(line);
+        // Fork: justified lines always reach both margins exactly. Upstream capped the
+        // expansion of Latin lines at one extra space per gap, which left Vietnamese
+        // lines visibly short of the right margin.
         const int remaining = justify
-            ? (english_line ? std::min(line.remaining_width(spec.width),
-                                       line.content_gap_budget(MeasuredLine::maximum_expansion_percent))
+            ? (english_line ? line.remaining_width(spec.width)
                             : std::max(0, line.remaining_width(spec.width)))
             : std::max(0, spec.width - line.width);
         int x = spec.left + indent;

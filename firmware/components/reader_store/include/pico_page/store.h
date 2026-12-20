@@ -98,7 +98,16 @@ bool valid_lock_screen_name(const std::string& name);
 bool valid_dictionary_id(const std::string& path);
 
 /** Reading font size limits for the on-device stepper. Below the fine-step threshold the stepper moves 1 px. */
-inline constexpr int kReaderFontSizeMinPx = 15;
+inline constexpr int kReaderMarginMinPx = 10;
+constexpr int kReaderMarginMaxPx = 52;
+constexpr int kReaderMarginFineStepBelowPx = 24;
+/** Margin stepper: 2 px steps below 24 px, 4 px steps from 24 px up, clamped to 10..52. */
+inline int step_reader_margin(int margin, int direction) {
+    const bool fine = direction > 0 ? margin < kReaderMarginFineStepBelowPx : margin <= kReaderMarginFineStepBelowPx;
+    const int next = margin + direction * (fine ? 2 : 4);
+    return next < kReaderMarginMinPx ? kReaderMarginMinPx : next > kReaderMarginMaxPx ? kReaderMarginMaxPx : next;
+}
+constexpr int kReaderFontSizeMinPx = 15;
 inline constexpr int kReaderFontSizeMaxPx = 56;
 inline constexpr int kReaderFontSizeFineStepBelowPx = 28;
 inline int step_reader_font_size(int size, int direction) {

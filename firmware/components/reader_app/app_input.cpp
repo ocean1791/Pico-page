@@ -1335,7 +1335,7 @@ void ReaderApp::Impl::control(int id, PageTurnOrigin turn_origin) {
         else if (parameter == LineHeight)
             draft.line_height = std::clamp(draft.line_height + direction * .05, 1.35, 1.65);
         else
-            draft.margin_x_px = std::clamp(draft.margin_x_px + direction * 4, 24, 52);
+            draft.margin_x_px = step_reader_margin(draft.margin_x_px, direction);
         if (draft.font_weight == "light" && !light_available(draft)) draft.font_weight = "regular";
         draw_typography();
         break;

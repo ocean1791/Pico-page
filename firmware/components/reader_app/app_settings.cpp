@@ -288,7 +288,7 @@ void ReaderApp::Impl::draw_typography(bool prepare_images) {
     };
     const auto margin_card = [&](int x, int y) {
         stepper_card(x, y, tr("页边距"), std::to_string(draft.margin_x_px) + " px", MarginLess, MarginMore,
-                     draft.margin_x_px > 24, draft.margin_x_px < 52);
+                     draft.margin_x_px > kReaderMarginMinPx, draft.margin_x_px < kReaderMarginMaxPx);
     };
     constexpr int left = panel_card_left, right = panel_card_right;
     const int pitch = typography_card_pitch;
