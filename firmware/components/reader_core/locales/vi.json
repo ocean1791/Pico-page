@@ -1502,5 +1502,8 @@
   "点按切换动作": "Chạm để đổi chức năng",
   "按键设置未保存，请检查 TF 卡。": "Chưa lưu cài đặt phím. Hãy kiểm tra thẻ TF.",
   "主屏幕": "Màn hình chính",
-  "封面主页": "Trang bìa"
+  "封面主页": "Trang bìa",
+  "屏幕主页按钮": "Nút Home trên màn hình",
+  "需先设置实体主页键": "Cần đặt một phím cứng là Home trước",
+  "请先把一个按键设为“回到书库”。": "Hãy đặt một phím cứng thành \"Về thư viện\" trước."
 }

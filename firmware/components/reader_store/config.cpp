@@ -89,7 +89,7 @@ bool apply(toml_datum_t table, bool book, ReaderSettings& settings, ConfigDiagno
         !allowed_fields(toml_get(table, "onboarding"), {"done", "in_progress"}, "onboarding", diagnostic) ||
         !allowed_fields(toml_get(table, "statistics"), {"enabled", "minimum_seconds", "maximum_seconds", "language"}, "statistics", diagnostic) ||
         !allowed_fields(toml_get(table, "network"), {"wifi_enabled"}, "network", diagnostic) ||
-        !allowed_fields(toml_get(table, "keys"), {"k1", "k2", "k3"}, "keys", diagnostic) ||
+        !allowed_fields(toml_get(table, "keys"), {"k1", "k2", "k3", "screen_home"}, "keys", diagnostic) ||
         !allowed_fields(toml_get(table, "power"), {"auto_sleep_minutes", "sleep_screen", "sleep_image", "sleep_overlay"}, "power", diagnostic)) return false;
 
     auto value = toml_seek(table, "system.language");
@@ -323,6 +323,13 @@ bool apply(toml_datum_t table, bool book, ReaderSettings& settings, ConfigDiagno
         if (!string_value(value, action) || !valid_key_action(action)) return false;
         (field[6] == '1' ? settings.key_k1 : field[6] == '2' ? settings.key_k2 : settings.key_k3) = action;
     }
+    value = toml_seek(table, "keys.screen_home");
+    if (value.type != TOML_UNKNOWN) {
+        diagnostic.field = "keys.screen_home";
+        diagnostic.detail = "expected boolean";
+        if (value.type != TOML_BOOLEAN) return false;
+        settings.screen_home = value.u.boolean;
+    }
     value = toml_seek(table, "dictionary.enabled");
     if (value.type != TOML_UNKNOWN) {
         diagnostic.field = "dictionary.enabled";
@@ -440,6 +447,7 @@ SettingValues setting_values(const ReaderSettings& values, bool global = false) 
         fields.emplace_back("keys.k1", quoted(values.key_k1));
         fields.emplace_back("keys.k2", quoted(values.key_k2));
         fields.emplace_back("keys.k3", quoted(values.key_k3));
+        fields.emplace_back("keys.screen_home", values.screen_home ? "true" : "false");
         fields.emplace_back("power.auto_sleep_minutes", std::to_string(values.auto_sleep_minutes));
         fields.emplace_back("power.sleep_screen", quoted(values.sleep_screen));
         fields.emplace_back("power.sleep_image", quoted(values.sleep_image));
@@ -673,7 +681,7 @@ StoreStatus save_settings(const std::string& root, const SettingsSnapshot& snaps
                        values.library_view != effective.library_view ||
                        values.library_sort != effective.library_sort ||
                        values.library_folders != effective.library_folders || values.library_home != effective.library_home ||
-                       values.key_k1 != effective.key_k1 || values.key_k2 != effective.key_k2 || values.key_k3 != effective.key_k3 ||
+                       values.key_k1 != effective.key_k1 || values.key_k2 != effective.key_k2 || values.key_k3 != effective.key_k3 || values.screen_home != effective.screen_home ||
                        values.dictionary_enabled != effective.dictionary_enabled ||
                        values.statistics != effective.statistics ||
                        values.wifi_enabled != effective.wifi_enabled ||

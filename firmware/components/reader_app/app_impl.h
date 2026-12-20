@@ -210,7 +210,7 @@ enum Control {
     ContentsJumpDigit0, ContentsJumpDigit1, ContentsJumpDigit2, ContentsJumpDigit3, ContentsJumpDigit4,
     ContentsJumpDigit5, ContentsJumpDigit6, ContentsJumpDigit7, ContentsJumpDigit8, ContentsJumpDigit9,
     TimezoneChoiceBase = 58100,
-    KeyK1 = 59000, KeyK2, KeyK3, HomeBooks, HomeStyle
+    KeyK1 = 59000, KeyK2, KeyK3, HomeBooks, HomeStyle, ScreenHome
 };
 static_assert(ContentsBookmarks < EntryBase);
 struct PageEffectChoice {
@@ -1422,9 +1422,9 @@ struct ReaderApp::Impl final : DisplayBackend {
         status_strip();
         (void)parent_font; (void)wrap_parent;
         int left = 28;
-        if (back) {
+        const bool to_library = parent.empty() || parent == tr("书库");
+        if (back && (!to_library || screen_home_visible())) {
             // Round back button: a house when it leads to the library, a caret otherwise.
-            const bool to_library = parent.empty() || parent == tr("书库");
             ring(64, 62, 30, 2);
             if (to_library) ui_icon(ui_icons::kHome, 64, 62, 1);
             else ui_icon(dictionary_icons::kPreviousPage, 64, 62, 1, dictionary_icons::kSize);
@@ -3307,6 +3307,11 @@ struct ReaderApp::Impl final : DisplayBackend {
         return action == "prev_page" ? "next_page" : action == "next_page" ? "refresh" : action == "refresh" ? "home"
              : action == "home" ? "none" : "prev_page";
     }
+    static bool hardware_home_key(const ReaderSettings& values) {
+        return values.key_k1 == "home" || values.key_k2 == "home" || values.key_k3 == "home";
+    }
+    /** The on-screen home button stays visible unless a hardware key can take its place. */
+    bool screen_home_visible() const { return settings.screen_home || !hardware_home_key(settings); }
     void draw_input_settings() {
         if (!bookmark_io_ready()) return;
         view = View::InputSettings;
@@ -3318,6 +3323,8 @@ struct ReaderApp::Impl final : DisplayBackend {
         value_row(KeyK1, tr("左键"), tr("点按切换动作"), key_action_name(values.key_k1), 336, 104, false, false);
         value_row(KeyK2, tr("中键"), tr("点按切换动作"), key_action_name(values.key_k2), 440, 104, false, false);
         value_row(KeyK3, tr("右键"), tr("点按切换动作"), key_action_name(values.key_k3), 544, 104, false, false);
+        value_row(ScreenHome, tr("屏幕主页按钮"), tr("需先设置实体主页键"),
+                  values.screen_home || !hardware_home_key(values) ? tr("显示") : tr("隐藏"), 752, 104, false, false);
         footer_bar(notice());
     }
     void open_account() {

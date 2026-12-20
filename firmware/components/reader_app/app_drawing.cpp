@@ -118,13 +118,14 @@ void ReaderApp::Impl::reading_header(bool panel) {
     const auto back_label = panel ? tr("‹ 正文") : tr("‹ 书库");
     int chapter_left = 32 + std::max(100, text_width(back_label, 28) + 16);
     if (panel) text(back_label, 28, 32, 28, chapter_left - 32);
+    else if (!screen_home_visible()) chapter_left = 32;
     else {
         // Round home button, as on the other screens.
         ring(64, 52, 30, 2);
         ui_icon(ui_icons::kHome, 64, 52, 1);
         chapter_left = 132;
     }
-    hits.push_back({0, 0, chapter_left - 4, 104, panel ? Back : Library});
+    if (panel || screen_home_visible()) hits.push_back({0, 0, chapter_left - 4, 104, panel ? Back : Library});
     const bool tools_open = view == View::Tools;
     constexpr int device_column_width = 96;
     constexpr int top_row_center = 33, bottom_row_center = 76;

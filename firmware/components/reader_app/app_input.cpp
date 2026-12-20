@@ -588,6 +588,24 @@ void ReaderApp::Impl::fork_control(int id) {
         draw_input_settings();
         break;
     }
+    case ScreenHome: {
+        if (!begin_settings_edit(true)) return;
+        auto values = edit_snapshot.config.settings;
+        if (values.screen_home && !hardware_home_key(values)) {
+            message = tr("请先把一个按键设为“回到书库”。");
+            draw_input_settings();
+            break;
+        }
+        values.screen_home = !values.screen_home;
+        if (!bookmark_io_ready()) return;
+        std::string detail;
+        if (store.apply_settings(edit_snapshot, values, false, detail) == StoreStatus::Ok) {
+            settings.screen_home = values.screen_home;
+            message.clear();
+        } else message = tr("按键设置未保存，请检查 TF 卡。");
+        draw_input_settings();
+        break;
+    }
     case KeyK1: case KeyK2: case KeyK3: {
         if (!begin_settings_edit(true)) return;
         auto values = edit_snapshot.config.settings;
@@ -610,7 +628,7 @@ void ReaderApp::Impl::fork_control(int id) {
 }
 
 void ReaderApp::Impl::control(int id, PageTurnOrigin turn_origin) {
-    if (id >= KeyK1 && id <= HomeStyle) { fork_control(id); return; }
+    if (id >= KeyK1 && id <= ScreenHome) { fork_control(id); return; }
     if (counting_job && counting_job->request.statistics &&
         (id == ManageConfirm || id == DetailDelete || id == DetailReset || id == Library || id == SaveRetry ||
          (view != View::Reading && (save_job || bookmark_job)))) {
