@@ -210,7 +210,7 @@ enum Control {
     ContentsJumpDigit0, ContentsJumpDigit1, ContentsJumpDigit2, ContentsJumpDigit3, ContentsJumpDigit4,
     ContentsJumpDigit5, ContentsJumpDigit6, ContentsJumpDigit7, ContentsJumpDigit8, ContentsJumpDigit9,
     TimezoneChoiceBase = 58100,
-    KeyK1 = 59000, KeyK2, KeyK3, HomeBooks, HomeStyle, ScreenHome, UiSize, ContentsTab, BookmarksTab, LibrarySearch
+    KeyK1 = 59000, KeyK2, KeyK3, HomeBooks, HomeStyle, ScreenHome, UiSize, ContentsTab, BookmarksTab, LibrarySearch, TypoPrev, TypoNext
 };
 static_assert(ContentsBookmarks < EntryBase);
 struct PageEffectChoice {
@@ -292,6 +292,13 @@ struct ReaderApp::Impl final : DisplayBackend {
     }
     graphics::Canvas canvas;
     graphics::Font ui, body;
+    /** Fork: serif interface face (Literata subset) with the CJK fallback for missing glyphs. */
+    graphics::Font ui_cjk;
+    bool ui_serif = false;
+    bool open_ui_font();
+    graphics::Font& glyph_face(graphics::Font& font, char32_t scalar) {
+        return ui_serif && &font == &ui && ui.missing(scalar) ? ui_cjk : font;
+    }
     graphics::Font library_font{128U * 1024, 1024};
     std::string library_font_path;
     bool library_uses_body = false, library_font_reload = true;
@@ -1339,9 +1346,10 @@ struct ReaderApp::Impl final : DisplayBackend {
         size = ui_px(font, size);
         const FontSizeRestore restore(font, &font == &body);
         if (!font.set_pixel_size(size)) return 0;
+        if (ui_serif && &font == &ui) ui_cjk.set_pixel_size(size);
         int length = 0;
         for (auto c : decode_utf8(value))
-            length += font.advance(c);
+            length += glyph_face(font, c).advance(c);
         return length;
     }
     int top_for_middle(graphics::Font& font, int size, int middle, bool bold = false) {
@@ -1356,10 +1364,73 @@ struct ReaderApp::Impl final : DisplayBackend {
                 std::uint8_t gray = 1, bool bold = false) {
         text(value, x + std::max(0, (w - text_width(value, size)) / 2), top, size, w, gray, bold);
     }
+    /** Fork: Boox Picco look (serif interface). Classic layout stays for the sans interface and upstream tests. */
+    bool picco() const { return ui_serif; }
+    std::size_t typography_page = 0;
+    /** Picco list row with round −/+ buttons around the value. */
+    void stepper_row(int y, int height, const std::string& label, const std::string& value,
+                     int less_id, int more_id, bool can_less, bool can_more) {
+        const int cy = y + height / 2;
+        text(label, 36, top_for_middle(ui, 26, cy), 26, 380);
+        constexpr int less_x = 452, more_x = 620, radius = 24;
+        ring(less_x, cy, radius, 2, can_less ? 1 : 5);
+        ring(more_x, cy, radius, 2, can_more ? 1 : 5);
+        canvas.fill_rect(less_x - 10, cy - 1, 20, 3, can_less ? 1 : 5);
+        canvas.fill_rect(more_x - 10, cy - 1, 20, 3, can_more ? 1 : 5);
+        canvas.fill_rect(more_x - 1, cy - 10, 3, 20, can_more ? 1 : 5);
+        center(value, less_x + radius, top_for_middle(ui, 22, cy), more_x - less_x - 2 * radius, 22, 3);
+        if (can_less) hits.push_back({less_x - 44, y, 88, height, less_id});
+        if (can_more) hits.push_back({more_x - 44, y, 88, height, more_id});
+        dotted_rule(36, 647, y + height - 2);
+    }
+    void pill_switch(int right, int cy, bool on) {
+        constexpr int w = 92, h = 40;
+        const int x = right - w, y = cy - h / 2;
+        // Rounded outline: two half rings joined by straight edges.
+        for (int t = 0; t < 2; ++t) {
+            canvas.line(x + h / 2, y + t, x + w - h / 2, y + t, 1, 1);
+            canvas.line(x + h / 2, y + h - 1 - t, x + w - h / 2, y + h - 1 - t, 1, 1);
+        }
+        for (int dy = -h / 2; dy < h / 2; ++dy)
+            for (int dx = -h / 2; dx <= 0; ++dx) {
+                const int d = dx * dx + dy * dy, r = h / 2;
+                if (d <= r * r && d >= (r - 2) * (r - 2)) {
+                    canvas.pixel(x + h / 2 + dx, cy + dy, 1);
+                    canvas.pixel(x + w - h / 2 - dx, cy + dy, 1);
+                }
+            }
+        // Knob on the left, label on the right, as on the Picco.
+        const int kx = x + h / 2 + 2;
+        for (int dy = -10; dy <= 10; ++dy)
+            for (int dx = -10; dx <= 10; ++dx)
+                if (dx * dx + dy * dy <= 100) canvas.pixel(kx + dx, cy + dy, 1);
+        const std::string label = on ? "ON" : "OFF";
+        text(label, x + 40 + (w - 40 - text_width(label, 18)) / 2 - 4, top_for_middle(ui, 18, cy), 18, w - 40, on ? 1 : 3, on);
+    }
     void value_row(int id, const std::string &title, const std::string &description,
                    const std::string &value, int y, int height = 104, bool bold_value = false, bool opens = true,
                    bool disabled = false, bool bottom_rule = true, std::uint8_t value_gray = 1,
                    bool wrap_description = false) {
+        if (picco()) {
+            const std::uint8_t gray = disabled ? 5 : 1;
+            const bool toggle = value == tr("开") || value == tr("关");
+            const bool chevron = id && opens && !disabled && !toggle;
+            int right = 648;
+            if (toggle) { pill_switch(648, y + height / 2, value == tr("开")); right = 540; }
+            else if (chevron) { ui_icon(ui_icons::kCaretRight, 628, y + height / 2, 3); right = 600; }
+            const int value_width = toggle ? 0 : std::min(text_width(value, 22), 300);
+            if (value_width) text(value, right - value_width, top_for_middle(ui, 22, y + height / 2), 22, value_width,
+                                  disabled ? gray : 3, bold_value);
+            const int title_width = right - value_width - 24 - 36;
+            if (description.empty() || height < 96) text(title, 36, top_for_middle(ui, 26, y + height / 2), 26, title_width, gray);
+            else {
+                text(title, 36, y + height / 2 - 38, 26, title_width, gray);
+                text(description, 36, y + height / 2 + 6, 20, title_width, disabled ? 5 : 3);
+            }
+            if (bottom_rule) dotted_rule(36, 647, y + height - 2);
+            if (id && !disabled) hits.push_back({24, y, 636, height, id});
+            return;
+        }
         const auto shown = !id || !opens || disabled ? value : value.empty() ? "›" : value + " ›";
         const int value_width = std::min(text_width(shown, 24), 400);
         const int title_width = 612 - value_width - 16;
@@ -1785,6 +1856,7 @@ struct ReaderApp::Impl final : DisplayBackend {
         if (!ui.open_fallback()) return false;
         const auto configuration = store.load_settings();
         settings = configuration.settings;
+        open_ui_font();
         if (!configuration.diagnostics.empty()) settings.statistics.enabled = false;
         adopt_statistics_options(settings.statistics);
         library_grid = settings.library_view == "grid";

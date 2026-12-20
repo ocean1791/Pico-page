@@ -766,6 +766,7 @@
     {"按键设置未保存，请检查 TF 卡。", "Key settings were not saved. Check the TF card."},
     {"按需使用 Wi-Fi", "Wi-Fi when needed"},
     {"换成发布构建", "Switch to a release build"},
+    {"换行", "Line breaks"},
     {"排序未保存，请检查 TF 卡或设置文件", "Sort order not saved. Check the microSD card or settings file."},
     {"排版", "Layout"},
     {"排版未保存。", "Layout not saved."},

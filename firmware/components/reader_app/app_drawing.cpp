@@ -13,12 +13,13 @@ void ReaderApp::Impl::text(graphics::Font& font, const std::string& value, int x
     const FontSizeRestore restore(font, &font == &body);
     if (!font.set_pixel_size(size))
         return;
+    if (ui_serif && &font == &ui) ui_cjk.set_pixel_size(size);
     const int baseline = top + font.metrics().ascender;
     const auto scalars = decode_utf8(value);
     std::vector<int> widths;
     int total = 0;
     for (auto scalar : scalars) {
-        const int width = font.advance(scalar);
+        const int width = glyph_face(font, scalar).advance(scalar);
         widths.push_back(width);
         total += width;
     }
@@ -30,7 +31,7 @@ void ReaderApp::Impl::text(graphics::Font& font, const std::string& value, int x
             font.draw(canvas, U'…', x + used, baseline, gray, bold);
             break;
         }
-        font.draw(canvas, scalars[i], x + used, baseline, gray, bold);
+        glyph_face(font, scalars[i]).draw(canvas, scalars[i], x + used, baseline, gray, bold);
         used += widths[i];
     }
 }
@@ -45,7 +46,9 @@ int ReaderApp::Impl::title_lines(graphics::Font& font, const std::string &value,
     size = ui_px(font, size);
     const FontSizeRestore restore(font, &font == &body);
     if (!font.set_pixel_size(size)) return 0;
+    if (ui_serif && &font == &ui) ui_cjk.set_pixel_size(size);
     const auto metrics = font.metrics();
+    const auto advance_of = [&](char32_t c) { return glyph_face(font, c).advance(c); };
     const int line_height = &font == &ui ? size + 8 : std::max(size + 8, metrics.ascender + metrics.descender);
     const auto scalars = decode_utf8(value);
     const auto closing = [](char32_t c) {
@@ -57,7 +60,7 @@ int ReaderApp::Impl::title_lines(graphics::Font& font, const std::string &value,
         std::size_t end = begin;
         int used = 0;
         while (end < scalars.size()) {
-            const int advance = font.advance(scalars[end]), run = run_width(font, scalars, end);
+            const int advance = advance_of(scalars[end]), run = run_width(font, scalars, end);
             if (end > begin && (used + advance > width ||
                 (rows + 1 < max_rows && run <= width && used + run > width))) break;
             if (used + advance > width) break;
@@ -67,17 +70,17 @@ int ReaderApp::Impl::title_lines(graphics::Font& font, const std::string &value,
         const bool ellipsis = rows + 1 == max_rows && end < scalars.size();
         if (ellipsis) {
             const int mark = font.advance(U'…');
-            while (end > begin && used + mark > width) used -= font.advance(scalars[--end]);
+            while (end > begin && used + mark > width) used -= advance_of(scalars[--end]);
         } else if (end < scalars.size()) {
             while (end > begin + 1 && closing(scalars[end])) --end;
         }
         int row_width = ellipsis ? font.advance(U'…') : 0;
-        if (centered) for (auto i = begin; i < end; ++i) row_width += font.advance(scalars[i]);
+        if (centered) for (auto i = begin; i < end; ++i) row_width += advance_of(scalars[i]);
         int offset = centered ? std::max(0, (width - row_width) / 2) : 0;
         const int baseline = y + metrics.ascender + rows * line_height;
         for (auto i = begin; i < end; ++i) {
-            if (draw) font.draw(canvas, scalars[i], x + offset, baseline, gray, bold);
-            offset += font.advance(scalars[i]);
+            if (draw) glyph_face(font, scalars[i]).draw(canvas, scalars[i], x + offset, baseline, gray, bold);
+            offset += advance_of(scalars[i]);
         }
         if (ellipsis && draw) font.draw(canvas, U'…', x + offset, baseline, gray, bold);
         if (ellipsis || end == begin) { ++rows; break; }

@@ -6,6 +6,14 @@ file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/onboarding_font.h"
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
     "${CMAKE_CURRENT_LIST_DIR}/../reader_graphics/fonts/PicoPageWelcome.ttf")
 
+# Fork: Literata (OFL) subset, Latin + Vietnamese, used as the serif interface font.
+file(READ "${CMAKE_CURRENT_LIST_DIR}/../reader_graphics/fonts/PicoPageUI-Regular.ttf" ui_serif_hex HEX)
+string(REGEX REPLACE "(..)" "0x\\1," ui_serif_bytes "${ui_serif_hex}")
+file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/ui_serif_font.h"
+    "static const unsigned char kUiSerifFont[] = {${ui_serif_bytes}};\n")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+    "${CMAKE_CURRENT_LIST_DIR}/../reader_graphics/fonts/PicoPageUI-Regular.ttf")
+
 set(sleep_cover_asset "${CMAKE_CURRENT_LIST_DIR}/assets/default_sleep_cover.zlib")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${sleep_cover_asset}")
 file(READ "${sleep_cover_asset}" sleep_cover_hex HEX)

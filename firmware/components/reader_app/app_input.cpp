@@ -652,6 +652,12 @@ void ReaderApp::Impl::fork_control(int id) {
 
 void ReaderApp::Impl::control(int id, PageTurnOrigin turn_origin) {
     if ((id >= KeyK1 && id <= UiSize) || id == LibrarySearch) { fork_control(id); return; }
+    if (id == TypoPrev || id == TypoNext) {
+        if (view != View::Typography) return;
+        if (id == TypoPrev && typography_page) --typography_page;
+        if (id == TypoNext) ++typography_page;
+        draw_typography(); overlay(); return;
+    }
     if (id == ContentsTab || id == BookmarksTab) {
         if (view == View::Contents) { control(id == BookmarksTab ? ContentsBookmarks : ContentsToc, turn_origin); return; }
         contents_bookmarks = id == BookmarksTab;
@@ -1613,7 +1619,7 @@ void ReaderApp::Impl::dispatch_input(const AppInput &input) {
                                  RefreshIntent::Content, RefreshRegion{0, footer_top, 684, 1216 - footer_top}});
                 return;
             }
-            if (input.long_press && !image_at(input.x, input.y) && graphics::text_hit(page, input.x, input.y)) {
+            if (input.long_press && !picco() && !image_at(input.x, input.y) && graphics::text_hit(page, input.x, input.y)) {
                 begin_dictionary(input.x, input.y); return;
             }
             for (const auto &link : links)

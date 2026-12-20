@@ -766,6 +766,7 @@
     {"按键设置未保存，请检查 TF 卡。", "Chưa lưu cài đặt phím. Hãy kiểm tra thẻ TF."},
     {"按需使用 Wi-Fi", "Dùng Wi-Fi khi cần"},
     {"换成发布构建", "Chuyển sang bản phát hành"},
+    {"换行", "Xuống dòng"},
     {"排序未保存，请检查 TF 卡或设置文件", "Chưa lưu thứ tự sắp xếp. Hãy kiểm tra thẻ TF hoặc tệp cài đặt."},
     {"排版", "Dàn trang"},
     {"排版未保存。", "Chưa lưu dàn trang."},

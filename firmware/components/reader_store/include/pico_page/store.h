@@ -154,6 +154,12 @@ struct ReaderSettings {
     bool screen_home = true;
     /** Interface text size: "medium" (upstream) or "small". */
     std::string ui_size = "medium";
+    /** Interface typeface: "serif" (fork Literata) or "sans" (upstream). Device builds default to serif. */
+#ifdef ESP_PLATFORM
+    std::string ui_font = "serif";
+#else
+    std::string ui_font = "sans";
+#endif
     // Global only: dashboard (home screen with the current book and a 2x2 menu) or classic (library first).
 #ifdef ESP_PLATFORM
     std::string library_home = "dashboard";

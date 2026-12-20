@@ -1,4 +1,5 @@
 #include "app_impl.h"
+#include "ui_serif_font.h"
 #include "pico_page/clock_time.h"
 
 namespace pico_page {
@@ -419,7 +420,7 @@ bool ReaderApp::prepare_usb_transfer(std::string* problem) {
     save_clock_sync(ClockSave::BeforeHandoff);
     impl_->cancel_sync();
     impl_->save_pages();
-    if (!impl_->ui.open_fallback()) return refuse(impl_->tr("准备失败，请稍后重试。"));
+    if (!impl_->open_ui_font()) return refuse(impl_->tr("准备失败，请稍后重试。"));
     impl_->library_font.close();
     impl_->library_uses_body = false; impl_->library_font_path.clear();
     impl_->document.close();
@@ -779,7 +780,7 @@ bool ReaderApp::close_power_files() {
     if (impl_->display.busy() || impl_->view != View::PowerOff) return false;
     impl_->document.close();
     impl_->release_author_fonts();
-    impl_->ui.open_fallback(); impl_->body.open_fallback();
+    impl_->open_ui_font(); impl_->body.open_fallback();
     impl_->library_font.close(); impl_->library_font_path.clear();
     impl_->library_uses_body = false;
     impl_->identities.clear(); impl_->font_scan.reset(); impl_->font_identity.clear();
@@ -973,7 +974,7 @@ void ReaderApp::card_unavailable(CardIssue issue) {
     impl_->bookmark_error.clear();
     impl_->library_font.close();
     impl_->library_uses_body = false; impl_->library_font_path.clear();
-    impl_->ui.open_fallback();
+    impl_->open_ui_font();
     impl_->body.open_fallback();
     impl_->effective_font.clear();
     if (impl_->view == View::Onboarding) {
@@ -1191,5 +1192,18 @@ void ReaderApp::complete_network(std::uint64_t id, int status, const std::string
         }
     }
     if (!impl_->usb_prepared) impl_->network_complete(id, status, body, impl_->tr(error.c_str()), failure);
+}
+}
+
+namespace pico_page {
+bool ReaderApp::Impl::open_ui_font() {
+    const bool latin = settings.language == i18n::Language::Vietnamese || settings.language == i18n::Language::English;
+    if (settings.ui_font == "serif" && latin && ui.open_memory(kUiSerifFont, sizeof(kUiSerifFont)) && ui_cjk.open_fallback()) {
+        ui_serif = true;
+        return true;
+    }
+    ui_serif = false;
+    ui_cjk.close();
+    return ui.open_fallback();
 }
 }

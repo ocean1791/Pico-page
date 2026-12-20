@@ -240,7 +240,8 @@ void ReaderApp::Impl::draw_typography(bool prepare_images) {
     text(changed ? tr("放弃修改") : tr("收起"), changed ? 540 : 600, strip_text_top, 24, 120);
 
     const int style_top = typography_style_top();
-    if (txt) {
+    if (picco()) {
+    } else if (txt) {
         panel_choice_card(TxtKeepLineBreaks, tr("保留换行"), panel_card_left, style_top, !draft.txt_reflow);
         panel_choice_card(TxtReflowParagraphs, tr("重排段落"), panel_card_right, style_top, draft.txt_reflow);
     } else {
@@ -248,6 +249,78 @@ void ReaderApp::Impl::draw_typography(bool prepare_images) {
         panel_choice_card(EpubLayoutUnified, tr("统一排版"), panel_card_right, style_top, !draft.original_epub);
     }
 
+    if (picco()) {
+        // Picco typography sheet: list rows with round steppers, two pages.
+        constexpr int row_height = 80;
+        int y = style_top;
+        const auto nav_row = [&](int id, const std::string& label, const std::string& value) {
+            text(label, 36, top_for_middle(ui, 26, y + row_height / 2), 26, 300);
+            const int w = std::min(260, text_width(value, 22));
+            text(value, 600 - w, top_for_middle(ui, 22, y + row_height / 2), 22, w, 3);
+            ui_icon(ui_icons::kCaretRight, 628, y + row_height / 2, 1);
+            dotted_rule(36, 647, y + row_height - 2);
+            hits.push_back({24, y, 636, row_height, id});
+            y += row_height;
+        };
+        const auto switch_row = [&](int id, const std::string& label, bool on) {
+            text(label, 36, top_for_middle(ui, 26, y + row_height / 2), 26, 400);
+            pill_switch(648, y + row_height / 2, on);
+            dotted_rule(36, 647, y + row_height - 2);
+            hits.push_back({24, y, 636, row_height, id});
+            y += row_height;
+        };
+        const auto step = [&](const std::string& label, const std::string& value, int less, int more, bool can_less, bool can_more) {
+            stepper_row(y, row_height, label, value, less, more, can_less, can_more);
+            y += row_height;
+        };
+        const bool light_floor = draft.font_weight == (light_available(draft) ? "light" : "regular");
+        constexpr std::size_t pages = 2;
+        typography_page = std::min(typography_page, pages - 1);
+        if (typography_page == 0) {
+            if (txt) nav_row(draft.txt_reflow ? TxtKeepLineBreaks : TxtReflowParagraphs, tr("换行"), draft.txt_reflow ? tr("重排段落") : tr("保留换行"));
+            else nav_row(draft.original_epub ? EpubLayoutUnified : EpubLayoutOriginal, tr("排版"), draft.original_epub ? tr("原书排版") : tr("统一排版"));
+            nav_row(FontChoice, tr("字体"), font_name(draft.font));
+            step(tr("字号"), std::to_string(draft.font_size_px), FontSizeLess, FontSizeMore,
+                 draft.font_size_px > kReaderFontSizeMinPx, draft.font_size_px < kReaderFontSizeMaxPx);
+            if (spec.original_epub) {
+                const int adjustment = draft.original_weight_adjustment;
+                step(tr("字重"), adjustment < 0 ? tr("稍细") : adjustment > 0 ? tr("稍粗") : tr("按原书"),
+                     OriginalWeightLess, OriginalWeightMore, adjustment > -1, adjustment < 1);
+            } else {
+                step(tr("字重"), weight_name(draft.font_weight), FontWeightLess, FontWeightMore, !light_floor, draft.font_weight != "bold");
+                step(tr("行距"), decimal(draft.line_height), LineHeightLess, LineHeightMore,
+                     draft.line_height > 1.35001, draft.line_height < 1.64999);
+            }
+        } else {
+            step(tr("页边距"), std::to_string(draft.margin_x_px), MarginLess, MarginMore,
+                 draft.margin_x_px > kReaderMarginMinPx, draft.margin_x_px < kReaderMarginMaxPx);
+            if (!spec.original_epub) {
+                step(tr("段距"), decimal(draft.paragraph_gap_lines), GapLess, GapMore,
+                     draft.paragraph_gap_lines > 0.00001, draft.paragraph_gap_lines < 0.99999);
+                step(tr("首行缩进"), std::to_string(draft.indent_chars), IndentLess, IndentMore, draft.indent_chars > 0, draft.indent_chars < 2);
+                switch_row(AlignmentToggle, tr("两端对齐"), draft.justify);
+            }
+            switch_row(FullscreenToggle, tr("全屏阅读"), draft.fullscreen_reading);
+        }
+        // Pager row: ^ n/2 v
+        const int pager_top = 1128 - 8 - 64;
+        ui_icon(ui_icons::kCaretUp, 72, pager_top + 32, typography_page ? 1 : 5);
+        center(std::to_string(typography_page + 1) + "/" + std::to_string(pages), 205, top_for_middle(ui, 20, pager_top + 32), 274, 20, 3);
+        ui_icon(ui_icons::kCaretDown, 612, pager_top + 32, typography_page + 1 < pages ? 1 : 5);
+        if (typography_page) hits.push_back({0, pager_top, 205, 64, TypoPrev});
+        if (typography_page + 1 < pages) hits.push_back({479, pager_top, 205, 64, TypoNext});
+        const int left = panel_card_left, card_width = panel_card_width;
+        const int actions_top = typography_actions_top, action_height = typography_action_height;
+        if (!font_fallback && !weight_unavailable && !mode_changed && draft.txt_reflow == settings.txt_reflow)
+            button(Scope, tr("设为阅读默认"), left, actions_top, card_width, action_height);
+        else disabled_button(tr("设为阅读默认"), left, actions_top, card_width, action_height);
+        const bool layout_mode_changed = mode_changed || draft.txt_reflow != settings.txt_reflow;
+        const bool mode_preview_valid = !layout_mode_changed || (preview_ready && preview.error.empty() && preview.end > preview.start);
+        if (font_fallback || weight_unavailable || !mode_preview_valid) disabled_button(tr("无法应用"), panel_card_right, actions_top, card_width, action_height);
+        else if (changed) button(Apply, tr("应用到此书"), panel_card_right, actions_top, card_width, action_height, true);
+        else button(Back, tr("完成"), panel_card_right, actions_top, card_width, action_height);
+        return;
+    }
     constexpr int card_width = panel_card_width, zone_width = 64;
     const int card_height = typography_card_height;
     const auto card_text = [&](int x, int y, const std::string& label, const std::string& value, int width) {
@@ -381,7 +454,7 @@ void ReaderApp::Impl::draw_reading_settings() {
         if (option.effect == page_effect)
             value_line(PageEffects, tr("翻页效果"), std::string(tr(option.title)) + " ›", 848);
     }
-    value_line(DictionaryOpen, tr("离线词典"), trf("已启用 {count} 套 ›", {{"count", std::to_string(settings.dictionary_enabled.size())}}), 938);
+    if (!picco()) value_line(DictionaryOpen, tr("离线词典"), trf("已启用 {count} 套 ›", {{"count", std::to_string(settings.dictionary_enabled.size())}}), 938);
     button(FullRefresh, tr("立即全刷"), 24, 1080, 636, 96);
 }
 
@@ -398,16 +471,36 @@ void ReaderApp::Impl::draw_settings() {
     const bool measured = store.card_space(card_total, card_free);
     int y = 112;
     const auto row = [&](int id, const std::string& title, const std::string& value) {
+        if (picco()) {
+            // Picco list row: icon, serif title, short gray value, caret, dotted rule.
+            constexpr int height = 96;
+            const auto* icon = settings_icon(id);
+            if (icon) ui_icon(icon, 56, y + height / 2, 1);
+            const int value_width = std::min(220, text_width(value, 20));
+            text(title, 100, top_for_middle(ui, 27, y + height / 2), 27, 600 - value_width - 16 - 100, 1);
+            if (value_width) text(value, 600 - value_width, top_for_middle(ui, 20, y + height / 2), 20, value_width, 3);
+            ui_icon(ui_icons::kCaretRight, 628, y + height / 2, 1);
+            dotted_rule(100, 647, y + height - 2);
+            hits.push_back({24, y, 636, height, id});
+            y += height;
+            return;
+        }
         settings_row(id, title, value, y, 12, settings_pitch);
         y += settings_pitch;
     };
     const auto wifi = wifi_summary();
     row(Import, tr("网络与传输"),
         wifi.rfind("Wi-Fi", 0) == 0 || wifi.rfind(tr("设备热点"), 0) == 0 ? wifi : "Wi-Fi " + wifi);
-    row(SyncSettings, tr("KOReader 同步"), configured ? server_name(account) + " · " + account.username : tr("未配置"));
+    if (!picco()) row(SyncSettings, tr("KOReader 同步"), configured ? server_name(account) + " · " + account.username : tr("未配置"));
     const auto timezone = clock_time::timezone(settings.timezone_offset_minutes);
     row(LanguageTimezoneSettings, tr("语言与时区"), std::string(i18n::language_name(settings.language)) + " · " +
         std::string(timezone->label));
+    if (picco()) {
+        row(Refresh, tr("阅读"), font_name(values.font) + " " + std::to_string(values.font_size_px));
+        row(InputSettings, tr("书库与按键"), "");
+        row(PowerSettings, tr("电源与休眠"), values.auto_sleep_minutes ? trf("{minutes} 分钟后休眠", {{"minutes", std::to_string(values.auto_sleep_minutes)}}) : tr("不自动休眠"));
+        row(StorageSettings, tr("存储"), measured ? file_size(card_free) : "");
+    } else {
     row(Refresh, tr("阅读"), trf("{font} {size} · 行距 {spacing} · {refresh}刷新",
         {{"font", font_name(values.font)}, {"size", std::to_string(values.font_size_px)},
          {"spacing", compact(values.line_height)}, {"refresh", refresh_name(values)}}));
@@ -419,6 +512,7 @@ void ReaderApp::Impl::draw_settings() {
     row(PowerSettings, tr("电源与休眠"), sleep + " · " +
         (values.auto_sleep_minutes ? trf("{minutes} 分钟后休眠", {{"minutes", std::to_string(values.auto_sleep_minutes)}}) : tr("不自动休眠")));
     row(StorageSettings, tr("存储"), measured ? trf("可用 {size}", {{"size", file_size(card_free)}}) : tr("可用空间未知"));
+    }
     const auto minor = [&](int id, const std::string& title, const std::string& value, bool bold, int top) {
         const int value_width = std::min(260, text_width(value, 24));
         ui_icon(settings_icon(id), 56, top + 40, 1);
@@ -435,9 +529,15 @@ void ReaderApp::Impl::draw_settings() {
         : !update_state.manifest ? std::string(tr("检查更新"))
         : offer == update::Offer::Current || offer == update::Offer::Skipped ? std::string(tr("已是最新"))
         : offer == update::Offer::Development ? std::string(tr("开发构建")) : tr("新版本 ") + update_state.manifest->version;
+    if (picco()) {
+        row(UpdateOpen, tr("固件更新"), status);
+        row(Help, tr("使用说明"), "");
+        row(About, tr("关于"), "");
+    } else {
     minor(UpdateOpen, tr("固件更新"), status, newer && update_check.stage == CheckStage::None, y + 16);
     minor(Help, tr("使用说明"), "", false, y + 98);
     minor(About, tr("关于"), "", false, y + 180);
+    }
     if (session.needs_save()) {
         footer_bar(tr("进度尚未保存 · 点此重试"));
         hits.push_back({0, footer_zone, 684, 96, SaveRetry});
@@ -465,6 +565,7 @@ bool ReaderApp::Impl::save_language(const SettingsSnapshot& snapshot, i18n::Lang
     }
     if (first_onboarding) adopt_timezone_offset(values.timezone_offset_minutes);
     settings.language = values.language;
+    if (view != View::Onboarding) open_ui_font();
     settings.onboarding_in_progress = values.onboarding_in_progress;
     clear_library_labels();
     message.clear(); cover_notice.clear();
