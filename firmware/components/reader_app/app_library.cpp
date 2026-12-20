@@ -409,8 +409,25 @@ void ReaderApp::Impl::draw_library(bool decode, bool keep_cover_attempts) {
                 }
                 outline(x, y, kLibraryCoverWidth, kLibraryCoverHeight);
             }
-            text(entry.status, x, y + 264, 22, kLibraryCoverWidth, 3);
-            hits.push_back({x, y, kLibraryCoverWidth, 296, EntryBase + static_cast<int>(i)});
+            if (entry.directory) text(entry.status, x, y + 264, 22, kLibraryCoverWidth, 3);
+            else {
+                // Card layout: reading progress bar under the cover, then title and status.
+                const auto percent_at = entry.status.rfind('%');
+                int percent = -1;
+                if (percent_at != std::string::npos) {
+                    auto digits = percent_at;
+                    while (digits > 0 && entry.status[digits - 1] >= '0' && entry.status[digits - 1] <= '9') --digits;
+                    if (digits < percent_at && percent_at - digits <= 3)
+                        percent = std::min(100, std::stoi(entry.status.substr(digits, percent_at - digits)));
+                }
+                if (percent >= 0) {
+                    canvas.fill_rect(x, y + kLibraryCoverHeight + 4, kLibraryCoverWidth, 4, 12);
+                    canvas.fill_rect(x, y + kLibraryCoverHeight + 4, kLibraryCoverWidth * percent / 100, 4, 1);
+                }
+                text(font, label, x, y + kLibraryCoverHeight + 12, 22, kLibraryCoverWidth, 1, true);
+                text(entry.status, x, y + kLibraryCoverHeight + 42, 20, kLibraryCoverWidth, 3);
+            }
+            hits.push_back({x, y, kLibraryCoverWidth, kLibraryCoverHeight + 68, EntryBase + static_cast<int>(i)});
         } else {
             constexpr int row_height = library_list_row_height, content_right = 648;
             constexpr int list_top_gap = 10;

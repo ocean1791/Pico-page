@@ -2854,6 +2854,11 @@ struct ReaderApp::Impl final : DisplayBackend {
             ? update::evaluate(*update_state.manifest, running_version, update_state.skipped) : update::Offer::Current;
     }
     static bool update_installable(update::Offer offer) {
+#ifdef ESP_PLATFORM
+        // Fork build: never replace this firmware with the upstream release over Wi-Fi. Reinstall over USB instead.
+        (void)offer;
+        return false;
+#endif
         return offer == update::Offer::Newer || offer == update::Offer::NewerSchema || offer == update::Offer::Development;
     }
     bool update_waiting() const { return update_request || update_worker_id; }
