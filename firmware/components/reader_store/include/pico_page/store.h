@@ -141,6 +141,12 @@ struct ReaderSettings {
     std::string key_k1 = "prev_page";
     std::string key_k2 = "refresh";
     std::string key_k3 = "next_page";
+    // Global only: dashboard (home screen with the current book and a 2x2 menu) or classic (library first).
+#ifdef ESP_PLATFORM
+    std::string library_home = "dashboard";
+#else
+    std::string library_home = "classic";
+#endif
     std::vector<std::string> dictionary_enabled;  // Global only; ordered metadata paths below Dictionaries/.
     bool onboarding_in_progress = false;
     bool onboarding_done = false;  // Global only; successful first-boot completion.

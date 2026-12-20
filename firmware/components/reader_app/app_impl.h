@@ -9,6 +9,8 @@
 #include "help_content.h"
 #include "font_error_message.h"
 #include "reading_footer.h"
+#include "third_party/phosphor/ui_icons.h"
+#include "third_party/phosphor/dictionary_icons.h"
 #include "pico_page/clock_time.h"
 #include "pico_page/stage_timer.h"
 #include "pico_page/host_work_probe.h"
@@ -208,7 +210,7 @@ enum Control {
     ContentsJumpDigit0, ContentsJumpDigit1, ContentsJumpDigit2, ContentsJumpDigit3, ContentsJumpDigit4,
     ContentsJumpDigit5, ContentsJumpDigit6, ContentsJumpDigit7, ContentsJumpDigit8, ContentsJumpDigit9,
     TimezoneChoiceBase = 58100,
-    KeyK1 = 59000, KeyK2, KeyK3
+    KeyK1 = 59000, KeyK2, KeyK3, HomeBooks, HomeStyle
 };
 static_assert(ContentsBookmarks < EntryBase);
 struct PageEffectChoice {
@@ -591,6 +593,13 @@ struct ReaderApp::Impl final : DisplayBackend {
     std::optional<ContentJob::Request> pending_covers;
     std::vector<ContentJob::CoverSource> visible_requests;
     std::optional<std::string> library_resume_position;
+    bool library_browse = false;  // Dashboard home: the grid library was opened from the "Books" tile.
+    bool home_dashboard_active() const {
+        return settings.library_home == "dashboard" && folder.empty() && !library_browse && card_available &&
+               !library_scan_failed();
+    }
+    void draw_home(bool decode);
+    void fork_control(int id);
     ContentJob::CoverSource& request_library_item(const std::string& path);
     void clear_library_labels() {
         library_resume_position.reset();
@@ -1344,6 +1353,36 @@ struct ReaderApp::Impl final : DisplayBackend {
         if (bottom_rule) canvas.line(36, y + height - 1, 647, y + height - 1, 12, 2);
         if (id && !disabled) hits.push_back({24, y, 636, height, id});
     }
+    // Phosphor masks (4-bit alpha) composited onto the white panel.
+    void ui_icon(const std::uint8_t* mask, int cx, int cy, std::uint8_t gray = 1, int size = ui_icons::kSize) {
+        for (int y = 0; y < size; ++y)
+            for (int x = 0; x < size; ++x) {
+                const int offset = y * size + x;
+                const int alpha = (mask[offset / 2] >> ((offset % 2) * 4)) & 15;
+                if (alpha) canvas.pixel(cx - size / 2 + x, cy - size / 2 + y,
+                                        static_cast<std::uint8_t>(15 - alpha * (15 - gray) / 15));
+            }
+    }
+    void ring(int cx, int cy, int radius, int weight = 2, std::uint8_t gray = 1) {
+        const int outer = radius * radius, inner = (radius - weight) * (radius - weight);
+        for (int y = -radius; y <= radius; ++y)
+            for (int x = -radius; x <= radius; ++x) {
+                const int d = x * x + y * y;
+                if (d <= outer && d > inner) canvas.pixel(cx + x, cy + y, gray);
+            }
+    }
+    void dotted_rule(int x0, int x1, int y, std::uint8_t gray = 3) {
+        for (int x = x0; x <= x1; x += 4) canvas.fill_rect(x, y, 2, 2, gray);
+    }
+    // Top status strip: clock on the left, battery percentage and icon on the right.
+    void status_strip() {
+        text(reading_footer::clock(std::time(nullptr), settings.timezone_offset_minutes), 24, 4, 18, 120, 3);
+        if (battery_percent && !battery_charging) {
+            const auto percent = std::to_string(*battery_percent) + "%";
+            text(percent, 600 - text_width(percent, 18), 4, 18, 80, 3);
+        }
+        if (battery_percent || battery_charging) draw_battery_icon(636, 15);
+    }
     void outline(int x, int y, int w, int h, int weight = 2, std::uint8_t gray = 1) {
         canvas.fill_rect(x, y, w, weight, gray);
         canvas.fill_rect(x, y + h - weight, w, weight, gray);
@@ -1380,24 +1419,23 @@ struct ReaderApp::Impl final : DisplayBackend {
     void header(const std::string &title, int back = Back, const std::string &parent = {}, int right_edge = 660,
                 graphics::Font* title_font = nullptr, graphics::Font* parent_font = nullptr, bool wrap_parent = false) {
         canvas.fill_rect(0, 0, 684, 104, 15);
+        status_strip();
+        (void)parent_font; (void)wrap_parent;
         int left = 28;
         if (back) {
-            const auto label = "‹ " + (parent.empty() ? std::string(tr("书库")) : parent);
-            auto& font = parent_font ? *parent_font : ui;
-            const int label_width = text_width(font, label, 28);
-            const int parent_budget = wrap_parent
-                ? std::clamp(right_edge - 60 - text_width(title_font ? *title_font : ui, title, 32), 0, 360)
-                : 240;
-            const int width = std::min(label_width, parent_budget);
-            if (wrap_parent && label_width > width) {
-                const int height = title_lines(font, label, 28, 0, width, 28, false, 2, 1, false);
-                title_lines(font, label, 28, (104 - height) / 2, width, 28);
-            } else text(font, label, 28, 32, 28, width);
-            left = 28 + width + 28;
+            // Round back button: a house when it leads to the library, a caret otherwise.
+            const bool to_library = parent.empty() || parent == tr("书库");
+            ring(64, 62, 30, 2);
+            if (to_library) ui_icon(ui_icons::kHome, 64, 62, 1);
+            else ui_icon(dictionary_icons::kPreviousPage, 64, 62, 1, dictionary_icons::kSize);
+            left = 112;
             hits.push_back({0, 0, left, 104, back});
         }
-        text(title_font ? *title_font : ui, title, left, 30, 32, right_edge - left, 1, true);
-        canvas.line(0, 103, 683, 103, 1, 3);
+        auto& font = title_font ? *title_font : ui;
+        const int width = text_width(font, title, 34);
+        const bool centered = right_edge >= 660 && width <= 684 - 2 * 112;
+        const int x = centered ? (684 - width) / 2 : left;
+        text(font, title, x, top_for_middle(font, 34, 62, true), 34, right_edge - x, 1, true);
     }
     void disabled_button(const std::string &label, int x, int y, int w, int h = 88, int size = 28) {
         button_label(label, x, y, w, h, size, 5);
@@ -1439,14 +1477,19 @@ struct ReaderApp::Impl final : DisplayBackend {
         const bool library = view == View::Library;
         const int text_top = library || view == View::Statistics
             ? top_for_middle(ui, size, footer_zone + height / 2) : footer_zone + 34;
-        for (int x : {side_width, next_left}) canvas.line(x, footer_zone, x, footer_zone + height - 1, 1, 2);
+        // Pager: caret icons for the standard previous/next screen labels, text for anything else.
+        const bool previous_caret = previous == tr("‹ 上一屏"), next_caret = next == tr("下一屏 ›");
+        if (!previous_caret || !next_caret)
+            for (int x : {side_width, next_left}) canvas.line(x, footer_zone, x, footer_zone + height - 1, 1, 2);
         if (!previous.empty()) {
-            if (library) center(previous, 0, text_top, side_width, size);
+            if (previous_caret) ui_icon(ui_icons::kCaretUp, 72, footer_zone + height / 2, 1);
+            else if (library) center(previous, 0, text_top, side_width, size);
             else text(previous, 36, text_top, size, 160);
             hits.push_back({0, footer_zone, side_width, height, Prev});
         }
         if (!next.empty()) {
-            if (library) center(next, next_left, text_top, side_width, size);
+            if (next_caret) ui_icon(ui_icons::kCaretDown, 612, footer_zone + height / 2, 1);
+            else if (library) center(next, next_left, text_top, side_width, size);
             else text(next, 648 - std::min(text_width(next, size), 160), text_top, size, 160);
             hits.push_back({next_left, footer_zone, side_width, height, Next});
         }
@@ -2613,14 +2656,33 @@ struct ReaderApp::Impl final : DisplayBackend {
         button(IntervalSave, tr("保存间隔"), 354, 1080, 306, 96, true);
     }
     static constexpr int settings_pitch = 104;
+    static const std::uint8_t* settings_icon(int id) {
+        switch (id) {
+        case Import: return ui_icons::kWifi;
+        case SyncSettings: return ui_icons::kRefresh;
+        case LanguageTimezoneSettings: return ui_icons::kGlobe;
+        case Refresh: return ui_icons::kFont;
+        case InputSettings: return ui_icons::kKeys;
+        case PowerSettings: return ui_icons::kSleep;
+        case StorageSettings: return ui_icons::kStorage;
+        case UpdateOpen: return ui_icons::kUpdate;
+        case Help: return ui_icons::kDictionary;
+        case About: return ui_icons::kInfo;
+        default: return nullptr;
+        }
+    }
     void settings_row(int id, const std::string &title, const std::string &value, int y, std::uint8_t rule = 12,
                       int height = 132) {
+        (void)rule;
         const int lift = (132 - height) / 2;
-        text(title, 36, y + 20 - lift, 28, 554, 1, true);
-        text(value, 36, y + 70 - lift, 24, 554, 3);
-        canvas.line(36, y + height - 1, 647, y + height - 1, rule, 2);
+        const auto* icon = settings_icon(id);
+        const int left = icon ? 100 : 36;
+        if (icon) ui_icon(icon, 56, y + height / 2, 1);
+        text(title, left, y + 20 - lift, 28, 590 - left, 1, true);
+        text(value, left, y + 70 - lift, 24, 590 - left, 3);
+        dotted_rule(left, 647, y + height - 2);
         if (!id) return;
-        text("›", 636, y + 42 - lift, 28, 24);
+        ui_icon(ui_icons::kCaretRight, 628, y + height / 2, 3);
         hits.push_back({24, y, 636, height, id});
     }
     bool wifi_enabled() const {
@@ -3252,6 +3314,7 @@ struct ReaderApp::Impl final : DisplayBackend {
         const auto values = store.load_settings().settings;
         value_row(LibraryView, tr("书库默认视图"), tr("点按切换"), values.library_view == "grid" ? tr("卡片") : tr("列表"), 104, 104, false, false);
         value_row(LibraryFolders, tr("书库文件夹"), tr("最近阅读排序时生效"), values.library_folders == "first" ? tr("置顶") : tr("跟随最近"), 208, 104, false, false);
+        value_row(HomeStyle, tr("主屏幕"), tr("点按切换"), values.library_home == "dashboard" ? tr("封面主页") : tr("书库"), 648, 104, false, false);
         value_row(KeyK1, tr("左键"), tr("点按切换动作"), key_action_name(values.key_k1), 336, 104, false, false);
         value_row(KeyK2, tr("中键"), tr("点按切换动作"), key_action_name(values.key_k2), 440, 104, false, false);
         value_row(KeyK3, tr("右键"), tr("点按切换动作"), key_action_name(values.key_k3), 544, 104, false, false);

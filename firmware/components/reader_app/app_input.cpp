@@ -169,6 +169,12 @@ void ReaderApp::Impl::back() {
         return;
     }
     if (view == View::Library) {
+        if (folder.empty() && library_browse && settings.library_home == "dashboard") {
+            library_browse = false;
+            draw_library();
+            overlay();
+            return;
+        }
         if (!folder.empty()) {
             auto p = folder.find_last_of('/');
             const auto parent = p == std::string::npos ? "" : folder.substr(0, p);
@@ -561,7 +567,50 @@ void ReaderApp::Impl::show_source_byte_jump(std::size_t start) {
     show_page(start);
 }
 
+void ReaderApp::Impl::fork_control(int id) {
+    switch (id) {
+    case HomeBooks:
+        library_browse = true;
+        library_page = 0;
+        draw_library();
+        break;
+    case HomeStyle: {
+        if (!begin_settings_edit(true)) return;
+        auto values = edit_snapshot.config.settings;
+        values.library_home = values.library_home == "dashboard" ? "classic" : "dashboard";
+        if (!bookmark_io_ready()) return;
+        std::string detail;
+        if (store.apply_settings(edit_snapshot, values, false, detail) == StoreStatus::Ok) {
+            settings.library_home = values.library_home;
+            library_browse = false;
+            message.clear();
+        } else message = tr("按键设置未保存，请检查 TF 卡。");
+        draw_input_settings();
+        break;
+    }
+    case KeyK1: case KeyK2: case KeyK3: {
+        if (!begin_settings_edit(true)) return;
+        auto values = edit_snapshot.config.settings;
+        auto& slot = id == KeyK1 ? values.key_k1 : id == KeyK2 ? values.key_k2 : values.key_k3;
+        slot = next_key_action(slot);
+        if (!bookmark_io_ready()) return;
+        std::string detail;
+        if (store.apply_settings(edit_snapshot, values, false, detail) == StoreStatus::Ok) {
+            settings.key_k1 = values.key_k1;
+            settings.key_k2 = values.key_k2;
+            settings.key_k3 = values.key_k3;
+            message.clear();
+        } else message = tr("按键设置未保存，请检查 TF 卡。");
+        draw_input_settings();
+        break;
+    }
+    default: break;
+    }
+    overlay();
+}
+
 void ReaderApp::Impl::control(int id, PageTurnOrigin turn_origin) {
+    if (id >= KeyK1 && id <= HomeStyle) { fork_control(id); return; }
     if (counting_job && counting_job->request.statistics &&
         (id == ManageConfirm || id == DetailDelete || id == DetailReset || id == Library || id == SaveRetry ||
          (view != View::Reading && (save_job || bookmark_job)))) {
@@ -838,6 +887,7 @@ void ReaderApp::Impl::control(int id, PageTurnOrigin turn_origin) {
         draw_sync();
         break;
     case Library:
+        library_browse = false;
         if (!persist()) {
             error(message);
             return;
@@ -1039,22 +1089,6 @@ void ReaderApp::Impl::control(int id, PageTurnOrigin turn_origin) {
         open_account();
         draw_sync_settings();
         break;
-    case KeyK1: case KeyK2: case KeyK3: {
-        if (!begin_settings_edit(true)) return;
-        auto values = edit_snapshot.config.settings;
-        auto& slot = id == KeyK1 ? values.key_k1 : id == KeyK2 ? values.key_k2 : values.key_k3;
-        slot = next_key_action(slot);
-        if (!bookmark_io_ready()) return;
-        std::string detail;
-        if (store.apply_settings(edit_snapshot, values, false, detail) == StoreStatus::Ok) {
-            settings.key_k1 = values.key_k1;
-            settings.key_k2 = values.key_k2;
-            settings.key_k3 = values.key_k3;
-            message.clear();
-        } else message = tr("按键设置未保存，请检查 TF 卡。");
-        draw_input_settings();
-        break;
-    }
     case LibraryView: {
         if (!begin_settings_edit(true)) return;
         auto values = edit_snapshot.config.settings;
@@ -1374,6 +1408,12 @@ void ReaderApp::Impl::go_home() {
         return;
     }
     if (view == View::Library) {
+        if (folder.empty() && library_browse && settings.library_home == "dashboard") {
+            library_browse = false;
+            draw_library();
+            overlay();
+            return;
+        }
         if (folder.empty()) { force_refresh(); return; }
         folder.clear();
         library_page = 0;

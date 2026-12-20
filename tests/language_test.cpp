@@ -137,7 +137,7 @@ void timezone_settings(const fs::path& root, const fs::path& shots, i18n::Langua
     assert(app.initialize());
     driver.present();
     driver.tap(600, 50);
-    expect_text(app.canvas(), font, std::string(i18n::language_name(language)) + " · UTC+12:45", 36, 376);
+    expect_text(app.canvas(), font, std::string(i18n::language_name(language)) + " · UTC+12:45", 100, 376);
     driver.tap(300, 370);
     assert(app.view() == View::LanguageTimezoneSettings);
     const auto city = i18n::text(language, "查塔姆群岛");

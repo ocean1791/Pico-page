@@ -421,10 +421,11 @@ void ReaderApp::Impl::draw_settings() {
     row(StorageSettings, tr("存储"), measured ? trf("可用 {size}", {{"size", file_size(card_free)}}) : tr("可用空间未知"));
     const auto minor = [&](int id, const std::string& title, const std::string& value, bool bold, int top) {
         const int value_width = std::min(260, text_width(value, 24));
-        text(title, 36, top + 21, 28, value.empty() ? 554 : 628 - value_width - 16 - 36);
-        if (!value.empty()) text(value, 628 - value_width, top + 24, 24, value_width, bold ? 1 : 3, bold);
-        text("›", 636, top + 20, 28, 24);
-        canvas.line(36, top + 81, 647, top + 81, 12, 2);
+        ui_icon(settings_icon(id), 56, top + 40, 1);
+        text(title, 100, top + 21, 28, value.empty() ? 490 : 600 - value_width - 16 - 100);
+        if (!value.empty()) text(value, 600 - value_width, top + 24, 24, value_width, bold ? 1 : 3, bold);
+        ui_icon(ui_icons::kCaretRight, 628, top + 40, 3);
+        dotted_rule(100, 647, top + 80);
         hits.push_back({24, top, 636, 82, id});
     };
     const auto offer = update_offer();
