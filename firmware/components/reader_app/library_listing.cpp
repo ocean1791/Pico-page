@@ -53,7 +53,7 @@ struct ListingHeapRoom {
 };
 
 void enumerate_directory(const std::string& root, const std::string& listing,
-                         LibraryListing& result, const std::function<bool()>& cancelled) {
+                         LibraryListing& result, const std::function<bool()>& cancelled, int flat_depth = 0) {
     const auto absolute = root + "/" + listing;
     struct stat info{};
     errno = 0;
@@ -97,6 +97,16 @@ void enumerate_directory(const std::string& root, const std::string& listing,
                 (strcasecmp(item->d_name + dot, ".epub") != 0 && strcasecmp(item->d_name + dot, ".txt") != 0))
                 continue;
         }
+        if (directory && flat_depth > 0) {
+            // Fork: flat library; books inside sub-folders are listed directly, folders are not shown.
+            const auto status = result.status;
+            enumerate_directory(root, listing + "/" + std::string(name), result, cancelled, flat_depth - 1);
+            if (result.status == LibraryScan::Limited || result.status == LibraryScan::NoMemory) break;
+            if (result.status == LibraryScan::Missing || result.status == LibraryScan::NotDirectory ||
+                result.status == LibraryScan::Unavailable) result.status = status;
+            continue;
+        }
+        if (directory && flat_depth < 0) continue;
         const auto path_length = listing.size() + 1 + name.size();
         if (!heap_room.reserve_entry(result, path_length + 1, name.size() + 1)) break;
         std::string path;
@@ -265,7 +275,18 @@ LibraryListing scan_library_directory(const FileStore& store, const std::string&
                 return result;
             }
         }
-        if (listing.empty()) enumerate_roots(root, roots, result, cancelled);
+        if (settings.library_flat) {
+            // Depth 3 below each root; folders deeper than that are skipped (-1 = drop directories).
+            if (listing.empty()) {
+                for (const auto& path : roots) {
+                    if (cancelled && cancelled()) break;
+                    LibraryListing part;
+                    enumerate_directory(root, path, part, cancelled, 3);
+                    for (auto& entry : part.entries) result.entries.push_back(std::move(entry));
+                    if (part.status != LibraryScan::Complete && part.status != LibraryScan::Missing) result.status = part.status;
+                }
+            } else enumerate_directory(root, listing, result, cancelled, 3);
+        } else if (listing.empty()) enumerate_roots(root, roots, result, cancelled);
         else enumerate_directory(root, listing, result, cancelled);
     }
     if (cancelled && cancelled()) return {};

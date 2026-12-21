@@ -3511,7 +3511,8 @@ struct ReaderApp::Impl final : DisplayBackend {
         hits.clear(); canvas.clear(); header(tr("书库与按键"), Back, tr("设置"));
         const auto values = store.load_settings().settings;
         value_row(LibraryView, tr("书库默认视图"), tr("点按切换"), values.library_view == "grid" ? tr("卡片") : tr("列表"), 104, 104, false, false);
-        value_row(LibraryFolders, tr("书库文件夹"), tr("最近阅读排序时生效"), values.library_folders == "first" ? tr("置顶") : tr("跟随最近"), 208, 104, false, false);
+        if (!values.library_flat)  // Fork: no folders in the flat library, so no folder ordering either.
+            value_row(LibraryFolders, tr("书库文件夹"), tr("最近阅读排序时生效"), values.library_folders == "first" ? tr("置顶") : tr("跟随最近"), 208, 104, false, false);
         value_row(HomeStyle, tr("主屏幕"), tr("点按切换"), values.library_home == "dashboard" ? tr("封面主页") : tr("书库"), 648, 104, false, false);
         value_row(KeyK1, tr("左键"), tr("点按切换动作"), key_action_name(values.key_k1), 336, 104, false, false);
         value_row(KeyK2, tr("中键"), tr("点按切换动作"), key_action_name(values.key_k2), 440, 104, false, false);

@@ -83,7 +83,7 @@ bool apply(toml_datum_t table, bool book, ReaderSettings& settings, ConfigDiagno
                : allowed_fields(table, {"schema_version", "reader", "display", "library", "power", "network", "dictionary", "onboarding", "system", "statistics", "keys"}, "", diagnostic)) ||
         !allowed_fields(toml_get(table, "reader"), {"font", "font_weight", "original_weight_adjustment", "font_size_px", "line_height", "margin_x_px", "paragraph_gap_lines", "indent_chars", "justify", "fullscreen_reading", "original_epub", "txt_reflow"}, "reader", diagnostic) ||
         !allowed_fields(toml_get(table, "display"), {"refresh_preset", "balanced_full_refresh_pages", "fast_full_refresh_pages"}, "display", diagnostic) ||
-        !allowed_fields(toml_get(table, "library"), {"roots", "view", "sort", "folders", "home"}, "library", diagnostic) ||
+        !allowed_fields(toml_get(table, "library"), {"roots", "view", "sort", "folders", "home", "flat"}, "library", diagnostic) ||
         !allowed_fields(toml_get(table, "dictionary"), {"enabled"}, "dictionary", diagnostic) ||
         !allowed_fields(toml_get(table, "system"), {"language", "timezone", "ui_size", "ui_font"}, "system", diagnostic) ||
         !allowed_fields(toml_get(table, "onboarding"), {"done", "in_progress"}, "onboarding", diagnostic) ||
@@ -335,6 +335,13 @@ bool apply(toml_datum_t table, bool book, ReaderSettings& settings, ConfigDiagno
         diagnostic.detail = "expected serif or sans";
         if (!string_value(value, settings.ui_font) || (settings.ui_font != "serif" && settings.ui_font != "sans")) return false;
     }
+    value = toml_seek(table, "library.flat");
+    if (value.type != TOML_UNKNOWN) {
+        diagnostic.field = "library.flat";
+        diagnostic.detail = "expected true or false";
+        if (value.type != TOML_BOOLEAN) return false;
+        settings.library_flat = value.u.boolean;
+    }
     value = toml_seek(table, "keys.screen_home");
     if (value.type != TOML_UNKNOWN) {
         diagnostic.field = "keys.screen_home";
@@ -456,6 +463,7 @@ SettingValues setting_values(const ReaderSettings& values, bool global = false) 
         fields.emplace_back("library.sort", quoted(values.library_sort));
         fields.emplace_back("library.folders", quoted(values.library_folders));
         fields.emplace_back("library.home", quoted(values.library_home));
+        fields.emplace_back("library.flat", values.library_flat ? "true" : "false");
         fields.emplace_back("keys.k1", quoted(values.key_k1));
         fields.emplace_back("keys.k2", quoted(values.key_k2));
         fields.emplace_back("keys.k3", quoted(values.key_k3));
@@ -695,7 +703,7 @@ StoreStatus save_settings(const std::string& root, const SettingsSnapshot& snaps
                        values.library_view != effective.library_view ||
                        values.library_sort != effective.library_sort ||
                        values.library_folders != effective.library_folders || values.library_home != effective.library_home ||
-                       values.key_k1 != effective.key_k1 || values.key_k2 != effective.key_k2 || values.key_k3 != effective.key_k3 || values.screen_home != effective.screen_home || values.ui_size != effective.ui_size || values.ui_font != effective.ui_font ||
+                       values.key_k1 != effective.key_k1 || values.key_k2 != effective.key_k2 || values.key_k3 != effective.key_k3 || values.screen_home != effective.screen_home || values.library_flat != effective.library_flat || values.ui_size != effective.ui_size || values.ui_font != effective.ui_font ||
                        values.dictionary_enabled != effective.dictionary_enabled ||
                        values.statistics != effective.statistics ||
                        values.wifi_enabled != effective.wifi_enabled ||

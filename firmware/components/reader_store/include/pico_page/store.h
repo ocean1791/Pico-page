@@ -154,6 +154,12 @@ struct ReaderSettings {
     std::vector<std::string> library_roots = {default_library_root};
     std::string library_view = "list";
     std::string library_folders = "first";  // Global only: first or recent.
+    /** Fork, global only: list every book from sub-folders in one flat library (device default). */
+#ifdef ESP_PLATFORM
+    bool library_flat = true;
+#else
+    bool library_flat = false;
+#endif
     std::string library_sort = "recent";  // Global only: recent, name or name_desc.
     // Global only: physical key actions. prev_page, next_page, refresh, home, back or none.
     std::string key_k1 = "prev_page";
