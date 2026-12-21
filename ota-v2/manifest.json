@@ -1,20 +1,20 @@
 {
   "manifest": 2,
   "board": "read_pico",
-  "version": "0.14.0",
+  "version": "0.14.1",
   "published_at": "2026-12-21",
-  "url": "https://raw.githubusercontent.com/ocean1791/Pico-page/ota/ota-v2/pico-page-0.14.0-read_pico-release.bin",
-  "size": 4915808,
-  "sha256": "d11b3cd5ba91574d694b06b6ea1287192b05cf592c250ac6077f2e2dfe18c1f2",
+  "url": "https://raw.githubusercontent.com/ocean1791/Pico-page/ota/ota-v2/pico-page-0.14.1-read_pico-release.bin",
+  "size": 4931808,
+  "sha256": "dc7609e89fc133f5adda29cf19d7805f58fd84ae1060bb46305a173037fffe5b",
   "data_schema": {
     "progress": 2,
     "config": 1
   },
-  "notes": "**ocean1791 0.14.0**\n\n- Picco dialogs: centred rounded card over a faded page, light gray main button, text Cancel button.\n- Settings sub-pages group rows into rounded cards; Storage shows a free-space card.\n- Asks before clearing all cache.\n- Pill buttons with gray edges and clearer gaps; sleep screen choice no longer uses black fills.\n- A set bookmark is filled gray instead of black.\n",
+  "notes": "**ocean1791 0.14.1**\n\n- Sharp black button edges with even rounded corners; the list/grid switch no longer uses a black fill.\n- Smaller back and search buttons, clear of the clock, battery and title.\n- Covers show at once when returning to the library (up to 16 kept in memory).\n- The library prepares cover thumbnails in the background while it is open.\n- Library filter: All / Reading / Unread / Finished.\n- Select several books and delete them at once (\"Select\" in the library), with confirmation.\n- Full clean when a new chapter starts; the page interval still applies inside long chapters.\n- Roomier library grid; footer without black dividers.\n",
   "layout": "ota7",
   "notes_i18n": {
-    "zh-Hant": "**ocean1791 0.14.0**\n\n- Picco dialogs: centred rounded card over a faded page, light gray main button, text Cancel button.\n- Settings sub-pages group rows into rounded cards; Storage shows a free-space card.\n- Asks before clearing all cache.\n- Pill buttons with gray edges and clearer gaps; sleep screen choice no longer uses black fills.\n- A set bookmark is filled gray instead of black.\n",
-    "en": "**ocean1791 0.14.0**\n\n- Picco dialogs: centred rounded card over a faded page, light gray main button, text Cancel button.\n- Settings sub-pages group rows into rounded cards; Storage shows a free-space card.\n- Asks before clearing all cache.\n- Pill buttons with gray edges and clearer gaps; sleep screen choice no longer uses black fills.\n- A set bookmark is filled gray instead of black.\n",
-    "vi": "**ocean1791 0.14.0**\n\n- Hộp thoại kiểu Picco: thẻ bo góc giữa màn hình, nền phía sau mờ đi, nút chính xám nhạt, nút Hủy dạng chữ.\n- Trang con cài đặt gom dòng thành thẻ bo góc; trang Lưu trữ có thẻ dung lượng trống.\n- Hỏi lại trước khi dọn toàn bộ bộ nhớ đệm.\n- Nút dạng viên thuốc, viền xám, cách nhau rõ hơn; chọn màn hình ngủ không còn ô đen.\n- Dấu trang khi đã đánh dấu tô xám, không tô đen.\n"
+    "zh-Hant": "**ocean1791 0.14.1**\n\n- Sharp black button edges with even rounded corners; the list/grid switch no longer uses a black fill.\n- Smaller back and search buttons, clear of the clock, battery and title.\n- Covers show at once when returning to the library (up to 16 kept in memory).\n- The library prepares cover thumbnails in the background while it is open.\n- Library filter: All / Reading / Unread / Finished.\n- Select several books and delete them at once (\"Select\" in the library), with confirmation.\n- Full clean when a new chapter starts; the page interval still applies inside long chapters.\n- Roomier library grid; footer without black dividers.\n",
+    "en": "**ocean1791 0.14.1**\n\n- Sharp black button edges with even rounded corners; the list/grid switch no longer uses a black fill.\n- Smaller back and search buttons, clear of the clock, battery and title.\n- Covers show at once when returning to the library (up to 16 kept in memory).\n- The library prepares cover thumbnails in the background while it is open.\n- Library filter: All / Reading / Unread / Finished.\n- Select several books and delete them at once (\"Select\" in the library), with confirmation.\n- Full clean when a new chapter starts; the page interval still applies inside long chapters.\n- Roomier library grid; footer without black dividers.\n",
+    "vi": "**ocean1791 0.14.1**\n\n- Viền nút đen, sắc nét; góc bo đều nét. Nút đổi kiểu danh sách/lưới không còn ô đen.\n- Nút quay lại và nút tìm kiếm gọn hơn, không chạm giờ, pin và tiêu đề.\n- Quay lại thư viện sau khi đọc: ảnh bìa hiện ngay (giữ tối đa 16 bìa trong bộ nhớ).\n- Thư viện tự tạo sẵn ảnh bìa ở nền khi bạn đang ở thư viện.\n- Lọc sách: Tất cả / Đang đọc / Chưa đọc / Đã đọc xong.\n- Chọn nhiều sách để xóa một lần (nút «Chọn» trên thư viện), có hỏi xác nhận.\n- Làm sạch toàn màn hình khi sang chương mới; chu kỳ theo trang vẫn áp dụng trong chương dài.\n- Lưới thư viện thoáng hơn; chân trang không còn vạch đen.\n"
   }
 }
