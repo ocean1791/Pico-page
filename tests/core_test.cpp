@@ -186,6 +186,11 @@ int main() {
         CHECK(classify(0, 60, 100) == ReleasedGesture::Ignore);
         CHECK(classify(60, 60, 100) == ReleasedGesture::Ignore);
         CHECK(classify(0, 0, -1) == ReleasedGesture::Ignore);
+        // Fork: a downward drag from the top edge opens the quick panel; lower starts stay ignored.
+        const Event edge{EventKind::Touch, EventPhase::Begin, 1, 300, 40, 1000};
+        CHECK(released_gesture(edge, {EventKind::Touch, EventPhase::End, 1, 310, 200, 400000}) == ReleasedGesture::PullDown);
+        CHECK(released_gesture(edge, {EventKind::Touch, EventPhase::End, 1, 300, 150, 400000}) == ReleasedGesture::Ignore);
+        CHECK(released_gesture(edge, {EventKind::Touch, EventPhase::End, 1, 420, 200, 400000}) == ReleasedGesture::Ignore);
         for (const int sign : {-1, 1}) {
             CHECK(long_press(begin, {EventKind::Touch, EventPhase::End, 1, 300 + sign * 28, 400, 601000}));
             CHECK(!long_press(begin, {EventKind::Touch, EventPhase::End, 1, 300 + sign * 29, 400, 601000}));

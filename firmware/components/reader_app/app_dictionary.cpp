@@ -195,6 +195,11 @@ void ReaderApp::Impl::flush_dictionary_selection() {
 }
 
 void ReaderApp::Impl::submit_dictionary_selection() {
+    if (highlight_mode()) {
+        // Fork: no dictionary. Releasing the finger keeps the selection for highlighting.
+        dictionary_selection_dirty = false; dictionary_selecting = true;
+        draw_dictionary(); overlay(); return;
+    }
     const auto status = dictionary::selection_candidates(chapter.text, {page.start, page.end}, dictionary_selection,
                                                          dictionary_trigger, dictionary_manual, dictionary_candidates);
     dictionary_selection_dirty = false;
@@ -301,7 +306,10 @@ void ReaderApp::Impl::draw_dictionary() {
     const auto boxes = graphics::selection_boxes(page, dictionary_selection.begin, dictionary_selection.end);
     for (const auto& box : boxes)
         for (int y = box.y; y < box.y + box.height; ++y)
-            for (int x = box.x; x < box.x + box.width; ++x) canvas.pixel(x, y, 15 - canvas.pixel(x, y));
+            for (int x = box.x; x < box.x + box.width; ++x) {
+                if (highlight_mode()) { if (canvas.pixel(x, y) == 15) canvas.pixel(x, y, kPiccoSelect); }
+                else canvas.pixel(x, y, 15 - canvas.pixel(x, y));
+            }
     const auto bounds = dictionary_bounds(dictionary_full);
     const int top = bounds.first, bottom = bounds.second, height = bottom - top;
     const bool selection_controls_above = settings.fullscreen_reading && !boxes.empty() &&
@@ -322,6 +330,17 @@ void ReaderApp::Impl::draw_dictionary() {
             hits.push_back({x - 22, y - 22, 44, 44, start ? DictionaryStart : DictionaryEnd});
         };
         handle(boxes.front(), true); handle(boxes.back(), false);
+    }
+    if (dictionary_selecting && highlight_mode()) {
+        bar_fill(0, selection_controls_top, 684, 1216 - footer_top);
+        dotted_rule(0, 683, selection_controls_top, kPiccoRule);
+        if (!dictionary_notice.empty()) {
+            canvas.fill_rect(0, selection_controls_top - 40, 684, 40, 15);
+            text(dictionary_notice, 24, selection_controls_top - 34, 20, 636, 3);
+        }
+        button(DictionaryClose, tr("取消"), 24, selection_controls_top + 14, 306, 64, false, 23);
+        if (!dictionary_contact) button(HighlightSave, tr("划线"), 354, selection_controls_top + 14, 306, 64, true, 23);
+        return;
     }
     if (dictionary_selecting) {
         canvas.fill_rect(0, selection_controls_top, 684, 1216 - footer_top, 15);
@@ -632,6 +651,7 @@ std::optional<dictionary::Selection> ReaderApp::Impl::dictionary_range_step(int 
 
 void ReaderApp::Impl::dictionary_control(int id, bool by_scalar) {
     if (id == Back || id == DictionaryClose) { back(); return; }
+    if (id == HighlightSave) { save_highlight(); return; }
     if (view == View::DictionarySettings) {
         if (id == DictionaryScan) {
             dictionary_failed_sources.clear();

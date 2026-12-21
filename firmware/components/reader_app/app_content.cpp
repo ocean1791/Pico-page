@@ -423,6 +423,7 @@ void ReaderApp::Impl::complete_inline_image(const ContentJob& job) {
         region.x = std::min(region.x, box.x); region.y = std::min(region.y, box.y);
         right = std::max(right, box.x + box.width); bottom = std::max(bottom, box.y + box.height);
     }
+    draw_highlights();
     if (bookmarked(page.start, page.end)) bookmark_ribbon(bookmark_cell_left + 50, 0, page_bookmark_height(), true);
     if (body_canvas) *body_canvas = canvas;
     else if (body_cache_room()) {
@@ -703,7 +704,7 @@ void ReaderApp::Impl::poll_counting_job() {
 #ifdef ESP_PLATFORM
         if (!result.error.empty()) ESP_LOGW("reader_app", "Sleep cover: %s", result.error.c_str());
 #endif
-        if (sleep_cover_deadline && settings.sleep_screen == "cover" && request.path == root + "/" + book_path)
+        if (sleep_cover_deadline && settings.sleep_screen == "cover" && request.path == root + "/" + sleep_cover_path())
             sleep_cover_image = std::move(job->result.image);
         return;
     }

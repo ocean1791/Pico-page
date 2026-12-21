@@ -155,19 +155,21 @@ void ReaderApp::Impl::refresh_pagination_footer() {
 void ReaderApp::Impl::draw_battery_icon(int center_x, int center_y) {
     if (!battery_charging && !battery_percent) return;
     if (picco()) {
-        // Picco: soft rounded battery with three rounded bars.
-        constexpr int w = 40, h = 20, tip = 3;
+        // Picco: rounded battery outline with the charge level written inside, no bars and no percent sign.
+        constexpr int w = 46, h = 24, tip = 3;
         const int x = center_x - (w + tip) / 2, y = center_y - h / 2;
-        rounded_rect(x, y, w, h, 6, 2, 3, false);
-        rounded_rect(x + w + 1, center_y - 4, tip, 8, 1, 2, 3, true);
-        if (battery_charging) {
+        rounded_rect(x, y, w, h, 7, 2, 15, true);
+        rounded_rect(x, y, w, h, 7, 2, 1, false);
+        rounded_rect(x + w + 1, center_y - 4, tip, 8, 1, 2, 1, true);
+        if (battery_charging && !battery_percent) {
             static constexpr std::uint16_t bolt[] = {12, 28, 56, 112, 224, 510, 255, 14, 28, 56, 112, 224, 192};
             for (int row = 0; row < 13; ++row)
                 for (int col = 0; col < 9; ++col)
-                    if (bolt[row] & (1U << (8 - col))) canvas.pixel(x + (w - 9) / 2 + col, y + 3 + row, 3);
+                    if (bolt[row] & (1U << (8 - col))) canvas.pixel(x + (w - 9) / 2 + col, y + 5 + row, 1);
         } else {
-            const int bars = std::min(3, (*battery_percent + 32) / 33);
-            for (int bar = 0; bar < bars; ++bar) rounded_rect(x + 5 + bar * 10, y + 5, 8, h - 10, 2, 1, 3, true);
+            const auto level = std::to_string(std::clamp(*battery_percent, 0, 100));
+            constexpr int size = 15;
+            center(level, x + 2, top_for_middle(ui, size, center_y, true), w - 4, size, 1, true);
         }
         return;
     }
@@ -600,6 +602,7 @@ bool ReaderApp::Impl::render_body(std::size_t start) {
         canvas.line(0, 102, 683, 102, 1, 3);
         links.push_back({0, 0, 684, 104, LinkReturn});
     }
+    draw_highlights();
     const bool marked = bookmarked(page.start, page.end);
     if (marked) bookmark_ribbon(bookmark_cell_left + 50, 0, page_bookmark_height(), true);
     if (body_cache_room()) {

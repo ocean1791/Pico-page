@@ -273,7 +273,7 @@ BookmarkList decode_bookmarks(const std::string& bytes, const std::string& book_
     for (const auto* item = items->child; item; item = item->next) {
         Bookmark bookmark;
         const auto* anchor = cJSON_GetObjectItemCaseSensitive(item, "anchor");
-        if (!known_fields(item, {"sequence", "anchor", "chapter", "excerpt"}, {"percent", "created_at", "time_source"}) ||
+        if (!known_fields(item, {"sequence", "anchor", "chapter", "excerpt"}, {"percent", "created_at", "time_source", "end"}) ||
             !sequence_field(item, "sequence", bookmark.sequence) || !fields(anchor, {"resource", "node", "offset"}) ||
             !string_field(anchor, "resource", bookmark.anchor.resource) ||
             !string_field(anchor, "node", bookmark.anchor.node) ||
@@ -283,6 +283,17 @@ BookmarkList decode_bookmarks(const std::string& bytes, const std::string& book_
             offset->valuedouble > std::numeric_limits<std::uint32_t>::max() ||
             std::floor(offset->valuedouble) != offset->valuedouble) return result;
         bookmark.anchor.offset = static_cast<std::uint32_t>(offset->valuedouble);
+        if (const auto* end = cJSON_GetObjectItemCaseSensitive(item, "end")) {
+            Anchor value;
+            const auto* end_offset = cJSON_GetObjectItemCaseSensitive(end, "offset");
+            if (!fields(end, {"resource", "node", "offset"}) || !string_field(end, "resource", value.resource) ||
+                !string_field(end, "node", value.node) || !cJSON_IsNumber(end_offset) ||
+                !std::isfinite(end_offset->valuedouble) || end_offset->valuedouble < 0 ||
+                end_offset->valuedouble > std::numeric_limits<std::uint32_t>::max() ||
+                std::floor(end_offset->valuedouble) != end_offset->valuedouble) return result;
+            value.offset = static_cast<std::uint32_t>(end_offset->valuedouble);
+            bookmark.end = std::move(value);
+        }
         if (const auto* percent = cJSON_GetObjectItemCaseSensitive(item, "percent")) {
             if (!cJSON_IsNumber(percent) || !std::isfinite(percent->valuedouble) || percent->valuedouble < 0 ||
                 percent->valuedouble > 100 || std::floor(percent->valuedouble) != percent->valuedouble) return result;
@@ -338,6 +349,12 @@ std::string encode_bookmarks(const std::string& book_id, const std::string& cont
             (bookmark.created_at && !cJSON_AddStringToObject(item, "created_at", bookmark.created_at->c_str())) ||
             (bookmark.time_source && !cJSON_AddStringToObject(item, "time_source", bookmark.time_source->c_str())))
             return {};
+        if (bookmark.end) {
+            cJSON* end = cJSON_AddObjectToObject(item, "end");
+            if (!end || !cJSON_AddStringToObject(end, "resource", bookmark.end->resource.c_str()) ||
+                !cJSON_AddStringToObject(end, "node", bookmark.end->node.c_str()) ||
+                !cJSON_AddNumberToObject(end, "offset", bookmark.end->offset)) return {};
+        }
     }
     char* printed = cJSON_Print(object.get());
     if (!printed) return {};

@@ -41,12 +41,14 @@ struct Bookmark {
     int percent = -1;
     /** Present only when the creating device had a trusted clock; never written otherwise. */
     std::optional<std::string> created_at, time_source;
+    /** Fork: set for a highlight; the highlighted text runs from anchor to this end anchor (exclusive). */
+    std::optional<Anchor> end;
 };
 
 inline bool operator==(const Bookmark& a, const Bookmark& b) {
     return a.sequence == b.sequence && a.anchor == b.anchor && a.chapter == b.chapter &&
            a.excerpt == b.excerpt && a.percent == b.percent && a.created_at == b.created_at &&
-           a.time_source == b.time_source;
+           a.time_source == b.time_source && a.end == b.end;
 }
 
 /** Size and CRC-32 of a file slot; detects changes made after loading without retaining its bytes. */

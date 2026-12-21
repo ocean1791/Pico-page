@@ -180,7 +180,7 @@ bool ReaderApp::open_book(const std::string &path) {
 void ReaderApp::set_battery(std::optional<int> percent, bool charging, bool allow_refresh) {
     impl_->battery_percent = percent && *percent >= 0 && *percent <= 100 ? percent : std::nullopt;
     impl_->battery_charging = charging;
-    if (allow_refresh && !impl_->settings.fullscreen_reading && impl_->footer_charging != charging &&
+    if (allow_refresh && !impl_->quick_panel && !impl_->settings.fullscreen_reading && impl_->footer_charging != charging &&
         impl_->view == View::Reading &&
         impl_->footer_device == reading_footer::Device::Battery &&
         !impl_->display.busy() && !impl_->content_loading && !impl_->image_viewing &&
@@ -278,6 +278,8 @@ void ReaderApp::complete_frame(bool success, bool full_clean) {
         return;
     const auto frame = *impl_->pending;
     const auto result = impl_->display.finish(frame.token, success);
+    // Fork: any other frame replaced the quick panel on screen; its saved screen is no longer current.
+    if (impl_->quick_panel && frame.token.book_id != Impl::kQuickPanelFrame) impl_->drop_quick_panel();
     impl_->pending.reset();
     if (impl_->foreground_job) impl_->foreground_job->resume();
     if (impl_->counting_job) impl_->counting_job->resume();
@@ -791,9 +793,11 @@ void ReaderApp::show_power_off_help() {
     impl_->draw_power_off(impl_->trf("{saved}请长按电源键强制关机；若连接 USB，请拔下电源线。", {{"saved", impl_->power_saved_note()}}), true);
     impl_->overlay(true);
 }
+bool ReaderApp::take_sleep_request() { return std::exchange(impl_->sleep_request, false); }
 bool ReaderApp::begin_sleep() {
     if (impl_->display.busy() || impl_->power_menu_wait || impl_->usb_prepared ||
         impl_->view == View::PowerMenu || impl_->view == View::PowerOff || update_busy()) return false;
+    impl_->close_quick_panel(false);
     impl_->pause_statistics();
     impl_->statistics_sleep_flushed = false;
     impl_->sleep_waiting_for_dictionary = false;
@@ -895,7 +899,7 @@ bool ReaderApp::prepare_sleep() {
     }
     const bool show_book = impl_->sleep_screen_shows_book();
     if (!cover_attempted && impl_->async_content && impl_->settings.sleep_screen == "cover" &&
-        show_book && !txt_name(impl_->book_path)) {
+        !impl_->sleep_cover_path().empty() && !txt_name(impl_->sleep_cover_path())) {
         impl_->covers.clear(); impl_->make_room_for_cold_image();
         impl_->prepare_sleep_cover();
         if (impl_->counting_job) {

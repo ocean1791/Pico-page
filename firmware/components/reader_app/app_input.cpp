@@ -653,6 +653,15 @@ void ReaderApp::Impl::fork_control(int id) {
 
 void ReaderApp::Impl::control(int id, PageTurnOrigin turn_origin) {
     if ((id >= KeyK1 && id <= UiSize) || id == LibrarySearch) { fork_control(id); return; }
+    if (id == HighlightSave) { save_highlight(); return; }
+    if (id >= HighlightDeleteBase && id < HighlightDeleteBase + static_cast<int>(kMaxBookmarks)) {
+        delete_highlight(static_cast<std::size_t>(id - HighlightDeleteBase)); return;
+    }
+    if (id == ContentsHighlights) {
+        if (view != View::Contents) return;
+        contents_highlights = true; bookmark_page = 0;
+        draw_contents(); overlay(); return;
+    }
     if (id >= LibraryFilterNext && id <= LibraryDeleteCancel) {
         if (view == View::Library) library_fork_control(id);
         return;
@@ -681,6 +690,7 @@ void ReaderApp::Impl::control(int id, PageTurnOrigin turn_origin) {
     if (id == ContentsTab || id == BookmarksTab) {
         if (view == View::Contents) { control(id == BookmarksTab ? ContentsBookmarks : ContentsToc, turn_origin); return; }
         contents_bookmarks = id == BookmarksTab;
+        contents_highlights = false;
         if (contents_bookmarks) {
             const auto present = page_bookmarks();
             bookmark_page = present.empty() ? 0 : present.front() / bookmarks_per_screen;
@@ -910,6 +920,7 @@ void ReaderApp::Impl::control(int id, PageTurnOrigin turn_origin) {
                 return;
             }
             drain_save(); cancel_covers(); clear_prefetch(); stop_counting_job();
+            close_quick_panel(false);
             power_return_canvas = canvas; power_return_hits = hits; power_return_view = view;
             power_return_message = message; power_selected = PowerAction::None; power_save_failed = false;
             draw_power_menu(); overlay();
@@ -935,6 +946,7 @@ void ReaderApp::Impl::control(int id, PageTurnOrigin turn_origin) {
         if (view != View::Contents) return;
         reset_contents_jump();
         contents_bookmarks = id == ContentsBookmarks;
+        if (id == ContentsBookmarks) contents_highlights = false;
         if (contents_bookmarks) {
             const auto present = page_bookmarks();
             bookmark_page = present.empty() ? 0 : present.front() / bookmarks_per_screen;
@@ -1464,6 +1476,15 @@ Action ReaderApp::Impl::queued_page_turn(const AppInput& input) const {
 
 void ReaderApp::Impl::input(const AppInput &input) {
     const bool accepted = router.accept(input.event);
+    // Fork: pull-down quick panel. While it is open it owns every input; keys and swipes close it.
+    if (quick_panel) {
+        if (accepted) quick_panel_input(input);
+        return;
+    }
+    if (input.event.input == Input::PullDown) {
+        if (accepted && !input.queued) open_quick_panel();
+        return;
+    }
     if (dictionary_contact_input(input, accepted)) return;
     if (accepted && view == View::TextEntry && key_input(input)) return;
     if (!accepted || display.busy() || view == View::Sleeping || view == View::PowerOff)

@@ -485,7 +485,7 @@ void ReaderApp::Impl::draw_reading_settings() {
         if (option.effect == page_effect)
             value_line(PageEffects, tr("翻页效果"), std::string(tr(option.title)) + " ›", 848);
     }
-    if (!picco()) value_line(DictionaryOpen, tr("离线词典"), trf("已启用 {count} 套 ›", {{"count", std::to_string(settings.dictionary_enabled.size())}}), 938);
+    if (!picco() && kKoreaderAndDictionary) value_line(DictionaryOpen, tr("离线词典"), trf("已启用 {count} 套 ›", {{"count", std::to_string(settings.dictionary_enabled.size())}}), 938);
     button(FullRefresh, tr("立即全刷"), 24, 1080, 636, 96);
 }
 
@@ -523,7 +523,7 @@ void ReaderApp::Impl::draw_settings() {
     const auto wifi = wifi_summary();
     row(Import, tr("网络与传输"),
         wifi.rfind("Wi-Fi", 0) == 0 || wifi.rfind(tr("设备热点"), 0) == 0 ? wifi : "Wi-Fi " + wifi);
-    if (!picco()) row(SyncSettings, tr("KOReader 同步"), configured ? server_name(account) + " · " + account.username : tr("未配置"));
+    if (!picco() && kKoreaderAndDictionary) row(SyncSettings, tr("KOReader 同步"), configured ? server_name(account) + " · " + account.username : tr("未配置"));
     const auto timezone = clock_time::timezone(settings.timezone_offset_minutes);
     row(LanguageTimezoneSettings, tr("语言与时区"), std::string(i18n::language_name(settings.language)) + " · " +
         std::string(timezone->label));

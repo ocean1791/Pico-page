@@ -58,6 +58,12 @@ bool valid_config(const Config& config) {
 
 bool load_config(const std::string& card_root, Config& config, std::string& error) {
     config = {};
+#ifdef PICO_PAGE_READING_ONLY
+    // The ocean1791 device build ships without KOReader progress sync.
+    (void)card_root;
+    error = "KOReader sync is not included in this firmware";
+    return false;
+#endif
     std::string bytes;
     if (store_internal::read_file(card_root, "PicoPage/sync.toml", 8192, bytes) != StoreStatus::Ok) {
         error = "PicoPage/sync.toml is unavailable or invalid"; return false;

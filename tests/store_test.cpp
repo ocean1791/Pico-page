@@ -144,8 +144,8 @@ static void bookmark_tests(const fs::path& root, const FileStore& store) {
     assert(loaded.status == StoreStatus::Missing && loaded.bookmarks.empty() && loaded.next_sequence == 1);
     assert(!fs::exists(root / (book + ".picopage")));
 
-    Bookmark first{1, {"text/c1.xhtml", "/body/p[2]/text()[1]", 7}, "第一章", "春天来了", 12, {}, {}};
-    Bookmark second{2, {"text/c3.xhtml", "/body/p[1]/text()[1]", 0}, "", "", -1, {}, {}};
+    Bookmark first{1, {"text/c1.xhtml", "/body/p[2]/text()[1]", 7}, "第一章", "春天来了", 12, {}, {}, {}};
+    Bookmark second{2, {"text/c3.xhtml", "/body/p[1]/text()[1]", 0}, "", "", -1, {}, {}, {}};
     BookmarkList committed;
     assert(store.save_bookmarks(book, id, revision, loaded, {first, second}, 3, committed) == StoreStatus::Ok);
     assert(committed.status == StoreStatus::Ok && committed.bookmarks.size() == 2 &&

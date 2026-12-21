@@ -65,8 +65,15 @@ bool ReaderApp::Impl::finish_bookmark(bool redraw) {
         bookmarks = std::move(job->result.bookmarks);
         ++bookmark_version;
     }
-    if (status == StoreStatus::Ok) message = bookmark_adding ? tr("已加书签") : tr("已删除本页书签");
+    const auto edit = std::exchange(bookmark_edit, BookmarkEdit::Page);
+    if (edit != BookmarkEdit::Page && (status == StoreStatus::Ok || status == StoreStatus::ExternalChange)) {
+        clear_body_cache(); clear_prefetch();
+    }
+    if (status == StoreStatus::Ok && edit != BookmarkEdit::Page)
+        message = edit == BookmarkEdit::HighlightAdd ? tr("已划线") : tr("已删除划线");
+    else if (status == StoreStatus::Ok) message = bookmark_adding ? tr("已加书签") : tr("已删除本页书签");
     else if (status == StoreStatus::ExternalChange) message = tr("书签文件已在别处修改，已重新读取，请核对当前书签");
+    else if (edit != BookmarkEdit::Page) message = tr("划线未保存，请检查 TF 卡后重试");
     else message = bookmark_adding ? tr("书签未保存，请检查 TF 卡后重试") : tr("书签未删除，请检查 TF 卡后重试");
     if (redraw) {
         if (view == View::Tools) { draw_tools(); overlay(); }
@@ -75,6 +82,71 @@ bool ReaderApp::Impl::finish_bookmark(bool redraw) {
         else if (status != StoreStatus::Ok) bookmark_error = message;
     }
     return status == StoreStatus::Ok;
+}
+
+void ReaderApp::Impl::submit_bookmark_list(std::vector<Bookmark> list, std::uint64_t next_sequence, BookmarkEdit edit) {
+    ContentJob::Request request;
+    request.kind = ContentJob::Kind::SaveBookmarks;
+    request.root = root; request.relative_path = book_path; request.identity = document.metadata();
+    request.content_revision = revision_for(book_path, document.metadata());
+    request.bookmark_base = bookmarks;
+    request.bookmarks = std::move(list);
+    request.bookmark_next = next_sequence;
+    bookmark_edit = edit;
+    bookmark_adding = edit == BookmarkEdit::HighlightAdd;
+    bookmark_job = std::make_unique<ContentJob>(std::move(request));
+    if (!async_content) {
+        auto &job = *bookmark_job;
+        FileStore direct(root);
+        job.result.bookmark_status = direct.save_bookmarks(book_path, job.request.identity.book_id, job.request.content_revision,
+                                                           *job.request.bookmark_base, job.request.bookmarks, job.request.bookmark_next,
+                                                           job.result.bookmarks);
+        if (job.result.bookmark_status == StoreStatus::ExternalChange)
+            job.result.bookmarks = direct.load_bookmarks(book_path, job.request.identity.book_id, job.request.content_revision);
+        finish_bookmark(true);
+        return;
+    }
+    if (counting_job) counting_job->cancel();
+    poll_bookmark();
+}
+
+void ReaderApp::Impl::save_highlight() {
+    if (view != View::Dictionary || !card_available || !has_book() || bookmark_job) return;
+    if (!bookmarks_usable() && bookmarks.status != StoreStatus::IdentityMismatch) {
+        dictionary_notice = tr("书签文件无法读取，暂不能划线；原文件未修改");
+        draw_dictionary(); overlay(); return;
+    }
+    auto list = bookmarks_usable() ? bookmarks.bookmarks : std::vector<Bookmark>{};
+    auto next = bookmarks_usable() ? bookmarks.next_sequence : 1;
+    if (list.size() >= kMaxBookmarks) {
+        dictionary_notice = tr("书签和划线已达上限，请先删除不需要的项目");
+        draw_dictionary(); overlay(); return;
+    }
+    const auto begin = dictionary_selection.begin, end = dictionary_selection.end;
+    Anchor start_anchor, end_anchor;
+    if (end <= begin || !chapter.anchor_at(static_cast<std::uint32_t>(begin), start_anchor) ||
+        !chapter.anchor_at(static_cast<std::uint32_t>(end), end_anchor)) {
+        dictionary_notice = tr("这段文字无法划线");
+        draw_dictionary(); overlay(); return;
+    }
+    Bookmark highlight;
+    highlight.sequence = next++;
+    highlight.anchor = start_anchor;
+    highlight.end = end_anchor;
+    highlight.chapter = snippet(decode_utf8(chapter_label()), 40);
+    highlight.excerpt = snippet(std::u32string_view(chapter.text).substr(begin, end - begin), 160);
+    highlight.percent = book_percent_value(page.start, page.end);
+    list.push_back(std::move(highlight));
+    close_dictionary();
+    submit_bookmark_list(std::move(list), next, BookmarkEdit::HighlightAdd);
+}
+
+void ReaderApp::Impl::delete_highlight(std::size_t index) {
+    if (view != View::Contents || !bookmarks_usable() || bookmark_job || index >= bookmarks.bookmarks.size() ||
+        !bookmarks.bookmarks[index].end) return;
+    auto list = bookmarks.bookmarks;
+    list.erase(list.begin() + static_cast<std::ptrdiff_t>(index));
+    submit_bookmark_list(std::move(list), bookmarks.next_sequence, BookmarkEdit::HighlightDelete);
 }
 
 void ReaderApp::Impl::draw_toolbar() {
@@ -107,9 +179,11 @@ void ReaderApp::Impl::draw_tools() {
 void ReaderApp::Impl::draw_bookmarks(int list_top) {
     constexpr int row = bookmark_row;
     constexpr auto per_page = bookmarks_per_screen;
-    const auto &items = bookmarks.bookmarks;
+    const auto &all_items = bookmarks.bookmarks;
+    const auto shown = bookmark_indices();
+    const bool highlights = picco() && contents_highlights;
     const auto problem = bookmark_problem();
-    if (picco() && problem.empty() && items.empty()) {
+    if (picco() && problem.empty() && shown.empty()) {
         // Picco empty state: dotted bookmark illustration and a short caption.
         const int cx = 342, top = list_top + 70, w = 96, h = 132;
         for (int y = 0; y < h; y += 7)
@@ -118,22 +192,39 @@ void ReaderApp::Impl::draw_bookmarks(int list_top) {
                 if (y > notch) continue;
                 canvas.fill_rect(cx - w / 2 + x, top + y, 4, 4, 1);
             }
-        center(tr("没有书签"), 0, top + h + 36, 684, 22, 3);
+        center(highlights ? tr("没有划线") : tr("没有书签"), 0, top + h + 36, 684, 22, 3);
+        if (highlights) center(tr("在正文中长按文字，拖动选择后点「划线」"), 0, top + h + 76, 684, 20, 3);
         footer_bar("");
         return;
     }
-    if (!problem.empty() || items.empty()) {
+    if (!problem.empty() || shown.empty()) {
         wrapped(problem.empty() ? tr("还没有书签。在正文工具页点右上角的「加书签」，可标记当前页。") : problem,
                 36, list_top + 40, 612, 24, true, 3);
         footer_bar("");
         return;
     }
-    const auto pages = (items.size() + per_page - 1) / per_page;
+    const auto pages = (shown.size() + per_page - 1) / per_page;
     bookmark_page = std::min(bookmark_page, pages - 1);
     const auto present = page_bookmarks();
     int y = list_top;
-    for (auto i = bookmark_page * per_page; i < std::min(items.size(), (bookmark_page + 1) * per_page); ++i) {
-        const auto &item = items[i];
+    for (auto n = bookmark_page * per_page; n < std::min(shown.size(), (bookmark_page + 1) * per_page); ++n) {
+        const auto i = shown[n];
+        const auto &item = all_items[i];
+        if (highlights) {
+            const auto position = item.percent >= 0 ? std::to_string(item.percent) + "%" : std::string();
+            const int width = text_width(position, 20);
+            text(item.chapter.empty() ? ui : body, item.chapter, 36, y + 14, 20, 560 - width - 24, 3);
+            text(position, 560 - width, y + 14, 20, width, 3);
+            title_lines(body, item.excerpt, 36, y + 44, 540, 24, false, 2, 1);
+            ring(624, y + row / 2, 20, 2, 3);
+            canvas.line(616, y + row / 2 - 8, 632, y + row / 2 + 8, 1, 2);
+            canvas.line(616, y + row / 2 + 8, 632, y + row / 2 - 8, 1, 2);
+            dotted_rule(36, 647, y + row - 2);
+            hits.push_back({0, y, 590, row, BookmarkBase + static_cast<int>(i)});
+            hits.push_back({590, y, 94, row, HighlightDeleteBase + static_cast<int>(i)});
+            y += row;
+            continue;
+        }
         const bool selected = std::find(present.begin(), present.end(), i) != present.end();
         const std::uint8_t ink = selected ? select_ink() : 1;
         if (selected) canvas.fill_rect(0, y, 684, row - 1, picco() ? kPiccoSelect : 1);
@@ -165,12 +256,20 @@ void ReaderApp::Impl::contents_switch(int top) {
                684 - jump_left - 2, label_size, 1);
         hits.push_back({jump_left, top, 684 - jump_left, contents_switch_height, ContentsJumpOpen});
     }
-    const std::string names[] = {tr("目录"), bookmarks_usable() && !bookmarks.bookmarks.empty()
-        ? trf("书签 {count}", {{"count", std::to_string(bookmarks.bookmarks.size())}}) : tr("书签")};
-    const int actions[] = {ContentsToc, ContentsBookmarks};
+    std::size_t marks = 0, lines = 0;
+    if (bookmarks_usable()) for (const auto& item : bookmarks.bookmarks) ++(item.end ? lines : marks);
+    const auto counted = [](const char* label, std::size_t count) {
+        return count ? std::string(label) + " " + std::to_string(count) : std::string(label);
+    };
+    // Fork (Picco): the bookmark button opens Bookmarks | Highlights; the contents button opens the table alone.
+    const bool marks_pair = picco() && contents_bookmarks;
+    const std::string names[] = {marks_pair ? counted(tr("书签"), marks) : tr("目录"),
+                                 marks_pair ? counted(tr("划线"), lines) : counted(tr("书签"), marks)};
+    const int actions[] = {marks_pair ? ContentsBookmarks : ContentsToc, marks_pair ? ContentsHighlights : ContentsBookmarks};
+    const int tab_count = picco() && !contents_bookmarks ? 1 : 2;
     int hit_left = 0, label_left = 36;
-    for (int index = 0; index < 2; ++index) {
-        const bool active = (index == 1) == contents_bookmarks;
+    for (int index = 0; index < tab_count; ++index) {
+        const bool active = marks_pair ? (index == 1) == contents_highlights : (index == 1) == contents_bookmarks;
         const int label_width = std::min(text_width(names[index], label_size), jump_left - padding - label_left);
         text(names[index], label_left, top_for_middle(ui, label_size, middle, active), label_size, label_width,
              active ? 1 : 3, active);
@@ -179,7 +278,7 @@ void ReaderApp::Impl::contents_switch(int top) {
         const int label_right = label_left + label_width + padding;
         const int hit_right = index ? std::min(jump_left, std::max(label_right, hit_left + minimum_hit_width)) : label_right;
         hits.push_back({hit_left, top, hit_right - hit_left, contents_switch_height, actions[index]});
-        if (!index) canvas.fill_rect(hit_right, middle - 19, 2, 38, 12);
+        if (!index && tab_count > 1) canvas.fill_rect(hit_right, middle - 19, 2, 38, 12);
         hit_left = hit_right + 2;
         label_left = hit_left + padding;
     }

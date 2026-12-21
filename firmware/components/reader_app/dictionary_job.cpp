@@ -24,6 +24,11 @@ void ContentJob::read_dictionary() {
             result.error = result.dictionary_status.message;
     };
     if (stop()) { finish({dictionary::Status::Cancelled, "Dictionary operation cancelled"}); return; }
+#ifdef PICO_PAGE_READING_ONLY
+    // The ocean1791 device build ships without the offline dictionary.
+    finish({dictionary::Status::Unsupported, "Offline dictionary is not included in this firmware"});
+    (void)store;
+#else
     if (request.kind == Kind::DictionaryPage) {
         if (!request.dictionary_definition) { finish({dictionary::Status::InvalidFormat, "No dictionary definition"}); return; }
 #ifdef ESP_PLATFORM
@@ -113,6 +118,7 @@ void ContentJob::read_dictionary() {
     result.dictionary_info = reader.info(); result.dictionary_reused = reader.reused_index();
     if (request.kind == Kind::DictionaryPrepare) return;
     finish(reader.read(request.dictionary_ordinal, result.dictionary_fields, stop));
+#endif
 }
 
 dictionary::Result ContentJob::open_dictionary(FileStore& store, const std::string& relative_path,

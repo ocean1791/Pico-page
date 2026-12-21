@@ -734,9 +734,8 @@ void ReaderApp::Impl::draw_home(bool decode) {
         center(percent, 0, cover_y + cover_h + 100, 684, 48, 1, true);
         const double value = std::atof(percent.c_str());
         const int bar_y = cover_y + cover_h + 186, filled = 24 + static_cast<int>(636 * std::clamp(value, 0., 100.) / 100);
-        canvas.fill_rect(24, bar_y, filled - 24, 3, 1);
-        dotted_rule(filled, 660, bar_y + 1, 3);
-        canvas.fill_rect(filled - 7, bar_y - 10, 14, 22, 1);
+        canvas.fill_rect(24, bar_y, filled - 24, 4, 1);
+        dotted_rule(filled + 4, 660, bar_y + 1, 3);
     }
     // 2 x 2 menu.
     const struct { int id; const std::uint8_t* icon; const char* label; } tiles[] = {

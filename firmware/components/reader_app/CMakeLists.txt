@@ -49,6 +49,8 @@ if(ESP_PLATFORM)
         PRIV_REQUIRES esp_app_format
         PRIV_INCLUDE_DIRS ${app_private_includes})
     target_compile_features(${COMPONENT_LIB} PUBLIC cxx_std_17)
+    # Fork: the device build ships without KOReader sync and the offline dictionary.
+    target_compile_definitions(${COMPONENT_LIB} PRIVATE PICO_PAGE_READING_ONLY)
 else()
     find_package(Threads REQUIRED)
     add_library(reader_app ${app_sources} app_version.cpp)

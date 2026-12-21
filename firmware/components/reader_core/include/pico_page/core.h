@@ -7,7 +7,7 @@ namespace pico_page {
 
 enum class Context { Reading, Tools, Typography, Contents, Library, LibraryRoot,
                      Conflict, Confirmation, Transfer, Sleeping };
-enum class Input { K1, K2, K3, TouchCenter, Previous, Next };
+enum class Input { K1, K2, K3, TouchCenter, Previous, Next, PullDown };
 enum class Action { None, PreviousPage, NextPage, ForceRefresh, OpenTools, Close,
                     CancelPreview, KeepLocal, Cancel, EndTransfer, Wake };
 Action map_input(Context context, Input input);

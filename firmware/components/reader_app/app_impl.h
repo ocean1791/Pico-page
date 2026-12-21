@@ -216,7 +216,9 @@ enum Control {
     TimezoneChoiceBase = 58100,
     KeyK1 = 59000, KeyK2, KeyK3, HomeBooks, HomeStyle, ScreenHome, UiSize, ContentsTab, BookmarksTab, LibrarySearch, TypoPrev, TypoNext,
     CacheClearConfirm, CacheClearCancel, LibraryFilterNext, LibrarySelect, LibraryDeleteSelected,
-    LibraryDeleteConfirm, LibraryDeleteCancel
+    LibraryDeleteConfirm, LibraryDeleteCancel, ContentsHighlights, HighlightSave,
+    HighlightDeleteBase = 59500,
+    QuickWifi = 60000, QuickHome, QuickSleep, QuickRefresh, QuickPower, QuickMore, QuickClose
 };
 static_assert(ContentsBookmarks < EntryBase);
 struct PageEffectChoice {
@@ -476,6 +478,39 @@ struct ReaderApp::Impl final : DisplayBackend {
             button(PowerCancel, tr("返回"), 24, 1080, 306, 96, true);
             danger_button(PowerForce, restart ? tr("仍然重启") : tr("仍然关机"), 354, 1080, 306, 96);
         }
+    }
+    // Fork: pull-down quick panel. It sits over the current screen, whose canvas and touch targets are kept.
+    static constexpr const char* kQuickPanelFrame = "quick-panel";
+    static constexpr int kQuickPanelHeight = 560;
+    bool quick_panel = false, quick_panel_drawing = false, sleep_request = false;
+    std::optional<graphics::Canvas> quick_return_canvas;
+    std::vector<Hit> quick_return_hits;
+    std::string quick_notice;
+    bool quick_panel_allowed() const;
+    void open_quick_panel();
+    void draw_quick_panel();
+    void quick_panel_input(const AppInput& input);
+    void quick_tile(int id, int x, int y, int w, int h, const std::string& label, const std::string& state, bool on);
+    std::string quick_date() const;
+    bool quick_toggle_wifi();
+    bool quick_toggle_home();
+    /** Puts the screen behind the panel back; presents it (redrawn when it is the library) when asked. */
+    void close_quick_panel(bool present) {
+        if (!quick_panel) return;
+        quick_panel = false;
+        if (quick_return_canvas) canvas = std::move(*quick_return_canvas);
+        quick_return_canvas.reset();
+        hits = std::move(quick_return_hits);
+        quick_return_hits.clear();
+        if (!present) return;
+        if (view == View::Library) draw_library();
+        overlay();
+    }
+    /** Another frame replaced the panel: forget it without touching the screen now shown. */
+    void drop_quick_panel() {
+        quick_panel = false;
+        quick_return_canvas.reset();
+        quick_return_hits.clear();
     }
     void close_power_menu() {
         if (!power_return_canvas) return;
@@ -744,6 +779,40 @@ struct ReaderApp::Impl final : DisplayBackend {
     std::string library_sort = "recent";
     BookmarkList bookmarks;
     bool contents_bookmarks = false;
+    bool contents_highlights = false;  // Fork: bookmark panel shows the highlight tab.
+    enum class BookmarkEdit : std::uint8_t { Page, HighlightAdd, HighlightDelete };
+    BookmarkEdit bookmark_edit = BookmarkEdit::Page;
+    static constexpr std::uint8_t kHighlightTint = 11;  // paper under highlighted text
+#ifdef PICO_PAGE_READING_ONLY
+    static constexpr bool kKoreaderAndDictionary = false;
+#else
+    static constexpr bool kKoreaderAndDictionary = true;  // Host keeps upstream flows so their tests still run.
+#endif
+    bool highlight_mode() const { return picco() || !kKoreaderAndDictionary; }
+    void save_highlight();
+    void delete_highlight(std::size_t index);
+    void submit_bookmark_list(std::vector<Bookmark> list, std::uint64_t next_sequence, BookmarkEdit edit);
+    std::vector<std::size_t> bookmark_indices() const {
+        std::vector<std::size_t> found;
+        if (!bookmarks_usable()) return found;
+        for (std::size_t i = 0; i < bookmarks.bookmarks.size(); ++i)
+            if (bookmarks.bookmarks[i].end.has_value() == (picco() && contents_highlights)) found.push_back(i);
+        return found;
+    }
+    void draw_highlights() {
+        if (!bookmarks_usable()) return;
+        for (const auto& item : bookmarks.bookmarks) {
+            if (!item.end) continue;
+            std::uint32_t begin, end;
+            if (!chapter.offset_for(item.anchor, begin) || !chapter.offset_for(*item.end, end) || end <= begin) continue;
+            if (end <= page.start || begin >= page.end) continue;
+            for (const auto& box : graphics::selection_boxes(page, std::max<std::size_t>(begin, page.start),
+                                                             std::min<std::size_t>(end, page.end)))
+                for (int y = box.y; y < box.y + box.height; ++y)
+                    for (int x = box.x; x < box.x + box.width; ++x)
+                        if (canvas.pixel(x, y) == 15) canvas.pixel(x, y, kHighlightTint);
+        }
+    }
     bool contents_jump_open = false, contents_jump_percent = false;
     bool contents_jump_accepts_queued_keys = false;
     std::string contents_jump_input;
@@ -780,6 +849,7 @@ struct ReaderApp::Impl final : DisplayBackend {
             bookmark_offsets.clear();
             for (const auto& bookmark : bookmarks.bookmarks) {
                 std::uint32_t position;
+                if (bookmark.end) continue;  // highlights do not mark the page
                 if (chapter.offset_for(bookmark.anchor, position)) bookmark_offsets.push_back(position);
             }
             std::sort(bookmark_offsets.begin(), bookmark_offsets.end());
@@ -795,6 +865,7 @@ struct ReaderApp::Impl final : DisplayBackend {
         if (!bookmarks_usable()) return found;
         for (std::size_t i = 0; i < bookmarks.bookmarks.size(); ++i) {
             std::uint32_t position;
+            if (bookmarks.bookmarks[i].end) continue;
             if (chapter.offset_for(bookmarks.bookmarks[i].anchor, position) && position >= page.start && position < page.end)
                 found.push_back(i);
         }
@@ -1253,14 +1324,22 @@ struct ReaderApp::Impl final : DisplayBackend {
     bool sleep_screen_shows_book() const {
         return card_available && has_book() && (sleep_origin == Origin::Reading || settings.sleep_screen != "cover");
     }
+    /** Fork: cover sleep screen uses the open book, or else the most recently read one (also from the library). */
+    std::string sleep_cover_path() const {
+        if (!card_available) return {};
+        if (!picco()) return sleep_screen_shows_book() ? book_path : std::string{};
+        const auto& path = has_book() ? book_path : last_book;
+        return path.empty() || txt_name(path) || !safe_existing(root, path) ? std::string{} : path;
+    }
     void prepare_sleep_cover() {
         if (counting_job) return;
         sleep_cover_image.reset();
+        const auto path = sleep_cover_path();
         struct stat info{};
-        if (stat((root + "/" + book_path).c_str(), &info) != 0) return;
-        const auto cover = cover_entry(book_path, info, 684, 1040, true);
+        if (path.empty() || stat((root + "/" + path).c_str(), &info) != 0) return;
+        const auto cover = cover_entry(path, info, 684, 1040, true);
         ContentJob::Request request;
-        request.kind = ContentJob::Kind::SleepCover; request.root = root; request.path = root + "/" + book_path;
+        request.kind = ContentJob::Kind::SleepCover; request.root = root; request.path = root + "/" + path;
         request.cache_name = cover.name; request.cache_header = cover.header; request.cover_crop = true;
         request.layout.width = 684; request.layout.height = 1040; request.generation = counting_generation;
         counting_job = std::make_unique<ContentJob>(std::move(request));
@@ -1673,7 +1752,7 @@ struct ReaderApp::Impl final : DisplayBackend {
         // Fork: Picco sits the strip a little lower, away from the bezel.
         const int top = picco() ? 10 : 4, middle = picco() ? 21 : 15;
         text(reading_footer::clock(std::time(nullptr), settings.timezone_offset_minutes), 28, top, 18, 120, 3);
-        if (battery_percent && !battery_charging) {
+        if (battery_percent && !battery_charging && !picco()) {
             const auto percent = std::to_string(*battery_percent) + "%";
             text(percent, 600 - text_width(percent, 18), top, 18, 80, 3);
         }
@@ -2020,6 +2099,17 @@ struct ReaderApp::Impl final : DisplayBackend {
                          FramePurpose::ManualRefresh, RefreshIntent::FullClean});
     }
     void overlay(bool full = false) {
+        if (quick_panel && !quick_panel_drawing) {
+            // Fork: the screen behind the quick panel changed; keep it as the new background and redraw the panel.
+            if (!quick_panel_allowed()) drop_quick_panel();
+            else {
+                draw_row_groups();
+                quick_return_canvas = canvas;
+                quick_return_hits = hits;
+                draw_quick_panel();
+                return;
+            }
+        }
         draw_row_groups();
         display.present({{"ui", 0, 0, ++ui_sequence},
                          {},

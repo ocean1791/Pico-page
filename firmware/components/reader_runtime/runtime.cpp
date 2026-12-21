@@ -782,6 +782,11 @@ void pico_page::runtime::run() {
             sleep_requested = false;
             resume_input.begin();
         }
+        // Fork: the quick panel's sleep tile asks for the same sleep as the power key.
+        if (app->take_sleep_request() && !usb_mode && !sleep_requested && !app->update_busy()) {
+            reset_contact();
+            begin_sleep();
+        }
         const auto requested_power = app->take_power_request();
         if (requested_power.action != pico_page::PowerAction::None) { pending_power = requested_power; }
         const auto power_request = pending_power;
@@ -1029,7 +1034,8 @@ void pico_page::runtime::run() {
                 if (gesture != Gesture::Tap) {
                     input.touch = false;
                     input.long_press = false;
-                    input.event.input = gesture == Gesture::Next ? pico_page::Input::Next : pico_page::Input::Previous;
+                    input.event.input = gesture == Gesture::Next ? pico_page::Input::Next
+                        : gesture == Gesture::PullDown ? pico_page::Input::PullDown : pico_page::Input::Previous;
                 } else input.touch_bounds = {end.min_x, end.min_y, end.max_x, end.max_y};
             }
             if (tap.kind == EventKind::K1) input.event.input = pico_page::Input::K1;

@@ -154,7 +154,7 @@ void ReaderApp::Impl::draw_wifi() {
         header(tr("连接 Wi-Fi"), 0);
         title_lines(trf("已连接「{network}」", {{"network", join_draft.ssid}}), 36, 160, 612, 34, true, 2);
         wrapped(trf("网络已保存，现在共 {count} 个。", {{"count", saved_count}}), 36, 280, 612, 26);
-        if (!badge_configured) {
+        if (!badge_configured && !picco() && kKoreaderAndDictionary) {
             wrapped(tr("还没有设置 KOReader 同步。"), 36, 336, 612, 24, true, 3);
             button(SyncSettings, tr("设置 KOReader 同步"), 24, 880, 636, 96);
         }

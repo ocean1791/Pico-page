@@ -279,6 +279,24 @@ struct Host {
         }
         if (command == "k3")
             return scripted_gesture(Input::K3);
+        if (command == "select") {
+            int x1, y1, x2, y2;
+            if (!(input >> x1 >> y1 >> x2 >> y2))
+                return false;
+            ++sequence;
+            AppInput contact{{sequence, Phase::Begin, Input::TouchCenter}, true, x1, y1, false, true};
+            contact.continuous = true;
+            app.input(contact);
+            if (!flush()) return false;
+            contact.event.phase = Phase::Move; contact.x = x2; contact.y = y2;
+            app.input(contact);
+            if (!flush()) return false;
+            contact.event.phase = Phase::End;
+            app.input(contact);
+            return flush();
+        }
+        if (command == "pulldown")
+            return scripted_gesture(Input::PullDown);
         if (command == "tap" || command == "hold") {
             int x, y;
             if (!(input >> x >> y))

@@ -18,7 +18,10 @@ inline constexpr int kLongPressSlopPx = 28;
 inline constexpr int kSwipeAngleRatio = 173;
 inline constexpr int kSwipeAngleScale = 100;
 
-enum class ReleasedGesture { Tap, Previous, Next, Ignore };
+enum class ReleasedGesture { Tap, Previous, Next, PullDown, Ignore };
+/** Fork: a downward drag that starts at the top edge opens the quick panel. */
+inline constexpr int kPullDownEdgePx = 80;
+inline constexpr int kPullDownMinPx = 120;
 
 inline ReleasedGesture released_gesture(const Event& begin, const Event& end) {
     if (begin.kind != EventKind::Touch || end.kind != EventKind::Touch ||
@@ -31,6 +34,8 @@ inline ReleasedGesture released_gesture(const Event& begin, const Event& end) {
     if (ax >= kSwipeMinPx && end.time_us - begin.time_us <= kSwipeMaxUs &&
         ax * kSwipeAngleScale >= ay * kSwipeAngleRatio)
         return dx < 0 ? ReleasedGesture::Next : ReleasedGesture::Previous;
+    if (begin.y <= kPullDownEdgePx && dy >= kPullDownMinPx && ay * kSwipeAngleScale >= ax * kSwipeAngleRatio)
+        return ReleasedGesture::PullDown;
     return ReleasedGesture::Ignore;
 }
 

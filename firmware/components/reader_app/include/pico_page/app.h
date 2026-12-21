@@ -295,6 +295,8 @@ class ReaderApp {
     void power_unavailable(const std::string& message);
     /** Consumes an explicit menu choice; the device loop performs the hardware operation. */
     PowerRequest take_power_request();
+    /** Fork: true once after the quick panel's sleep tile; the runtime then sleeps as for the power key. */
+    bool take_sleep_request();
     /**
      * Validates the power request, attempts required saves and starts irreversible teardown.
      * True means teardown has begun. False includes invalid/busy requests, insufficient installation
