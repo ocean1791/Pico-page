@@ -119,7 +119,7 @@ std::pair<std::uint64_t, std::uint64_t> ReaderApp::Impl::estimated_position(std:
 }
 
 void ReaderApp::Impl::reading_header(bool panel) {
-    canvas.fill_rect(0, 0, 684, 104, picco() ? kPiccoBar : 15);  // Fork: Picco bars sit on the lightest gray.
+    bar_fill(0, 0, 684, 104);  // Fork: Picco bars carry a fine dot screen.
     const auto back_label = panel ? tr("‹ 正文") : tr("‹ 书库");
     int chapter_left = 32 + std::max(100, text_width(back_label, 28) + 16);
     if (panel) text(back_label, 28, 32, 28, chapter_left - 32);

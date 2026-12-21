@@ -588,18 +588,20 @@ void ReaderApp::Impl::draw_home(bool decode) {
         return start < at ? value.substr(start, at - start + 1) : std::string();
     };
     for (int side = -1; side <= 1; side += 2) {
-        if ((side < 0 && !home_focus) || (side > 0 && home_focus + 1 >= count)) continue;
-        const std::size_t k = home_focus + side;
+        if (count < 2) continue;
+        // Wraps around, so both edges always show a neighbouring book.
+        const std::size_t k = (home_focus + count + side) % count;
         Entry* other = entry_at(k);
         const auto path = other ? other->path : current;
         if (other) describe(*other);
-        const int x = side < 0 ? 30 - side_w : 654;
+        constexpr int peek = 56;
+        const int x = side < 0 ? peek - side_w : 684 - peek;
         const auto cover = draw_cover(other ? *other : Entry{current, basename(current), false}, x, side_y, decode, side_w, side_h);
         undecoded = undecoded || cover == Cover::Undecoded;
         if (cover != Cover::Drawn) canvas.fill_rect(x, side_y, side_w, side_h, 13);
         if (picco()) soften_corners(x, side_y, side_w, side_h, 10, 3); else outline(x, side_y, side_w, side_h);
         (void)path;
-        hits.push_back({side < 0 ? 0 : 600, side_y, 84, side_h, side < 0 ? Prev : Next});
+        hits.push_back({side < 0 ? 0 : 684 - peek - 40, side_y, peek + 40, side_h, side < 0 ? Prev : Next});
     }
     std::string title, author, percent;
     Entry* focused = current.empty() ? nullptr : entry_at(home_focus);
