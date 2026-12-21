@@ -135,14 +135,14 @@ void ReaderApp::Impl::draw_bookmarks(int list_top) {
     for (auto i = bookmark_page * per_page; i < std::min(items.size(), (bookmark_page + 1) * per_page); ++i) {
         const auto &item = items[i];
         const bool selected = std::find(present.begin(), present.end(), i) != present.end();
-        const std::uint8_t ink = selected ? 15 : 1;
+        const std::uint8_t ink = selected ? select_ink() : 1;
         if (selected) canvas.fill_rect(0, y, 684, row - 1, picco() ? kPiccoSelect : 1);
         const auto position = selected ? std::string(tr("本页")) : item.percent >= 0 ? std::to_string(item.percent) + "%" : std::string();
         const int width = text_width(position, 22);
         title_lines(item.chapter.empty() ? ui : body, item.chapter.empty() ? tr("书签 ") + std::to_string(item.sequence) : item.chapter,
                     36, y + 18, 600 - width - 24, 26, selected, 1, ink);
-        text(position, 648 - width, y + 20, 22, width, selected ? 15 : 3);
-        title_lines(item.excerpt.empty() ? ui : body, item.excerpt.empty() ? tr("（本页没有文字）") : item.excerpt, 36, y + 64, 612, 22, false, 1, selected ? 15 : 3);
+        text(position, 648 - width, y + 20, 22, width, selected ? select_muted() : 3);
+        title_lines(item.excerpt.empty() ? ui : body, item.excerpt.empty() ? tr("（本页没有文字）") : item.excerpt, 36, y + 64, 612, 22, false, 1, selected ? select_muted() : 3);
         if (!selected) {
             if (picco()) dotted_rule(36, 647, y + row - 2);
             else canvas.line(0, y + row - 1, 683, y + row - 1, 1, 2);
@@ -395,7 +395,7 @@ void ReaderApp::Impl::draw_contents() {
         const int h = row_height(i) + stretch / rows + (position_in_screen < stretch % rows ? 1 : 0);
         const int indent = std::min<int>(item.depth, 3) * 40;
         const bool selected = i == current, parent = toc_parent(i), located = !selected && contents_jump_located == i;
-        const std::uint8_t ink = selected ? 15 : 1;
+        const std::uint8_t ink = selected ? select_ink() : 1;
         if (selected) canvas.fill_rect(0, y, 684, h - 1, picco() ? kPiccoSelect : 1);
         if (located) canvas.fill_rect(0, y, 8, h - 1, picco() ? kPiccoSelect : 1);
         title_lines(body, item.label, 36 + indent, y + (h - title_height(i)) / 2, title_width(i),
@@ -406,7 +406,7 @@ void ReaderApp::Impl::draw_contents() {
         const int right = parent ? 560 : 648, width = text_width(position, 22);
         const auto position_metrics = ui.metrics();
         text(position, right - width, y + (h - position_metrics.ascender - position_metrics.descender) / 2,
-             22, width, selected ? 15 : located ? 1 : 3);
+             22, width, selected ? select_muted() : located ? 1 : 3);
         if (parent) {
             std::size_t count = 0;
             for (auto j = i + 1; j < toc.size() && toc[j].depth > item.depth; ++j) ++count;

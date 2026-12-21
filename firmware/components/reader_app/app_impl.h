@@ -1383,6 +1383,9 @@ struct ReaderApp::Impl final : DisplayBackend {
     /** Fork Picco gray scale (0 black .. 15 white; Gray8 page updates keep 8 even steps). */
     static constexpr std::uint8_t kPiccoSelect = 6;   // selected tab, switch, button fill (user: gray 5-6, never black)
     static constexpr std::uint8_t kPiccoBar = 14;     // reading header and toolbar background (lightest gray)
+    /** Ink on a selected fill: white on dark selections, black on light ones. */
+    std::uint8_t select_ink() const { return picco() && kPiccoSelect > 7 ? 1 : 15; }
+    std::uint8_t select_muted() const { return picco() && kPiccoSelect > 7 ? 3 : 15; }
     static constexpr std::uint8_t kPiccoRule = 9;     // dotted separators and bar edges
     std::size_t typography_page = 0;
     /** Picco list row with round −/+ buttons around the value. */
@@ -1497,7 +1500,7 @@ struct ReaderApp::Impl final : DisplayBackend {
             if (on) canvas.fill_rect(x, top, width, height, fill);
             else if (i && ids[i - 1] != active)
                 for (int y = top + 16; y < top + height - 16; y += 4) canvas.fill_rect(x, y, 2, 2, picco() ? kPiccoRule : 3);
-            tool_icon(ids[i], x + width / 2, top + height / 2, on ? 15 : 1, on ? fill : paper);
+            tool_icon(ids[i], x + width / 2, top + height / 2, on ? select_ink() : 1, on ? fill : paper);
             hits.push_back({x, top, width, height, ids[i]});
         }
         if (picco()) {
@@ -1589,7 +1592,7 @@ struct ReaderApp::Impl final : DisplayBackend {
         if (picco()) {
             canvas.fill_rect(x, y, w, h, 15);
             rounded_rect(x, y, w, h, std::min(h / 2, 16), 2, selected ? kPiccoSelect : 1, selected);
-            button_label(title, x, y, w, h, size, selected ? 15 : 1, bold);
+            button_label(title, x, y, w, h, size, selected ? select_ink() : 1, bold);
             hits.push_back({x, y, w, h, id});
             return;
         }
