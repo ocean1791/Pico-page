@@ -3513,13 +3513,14 @@ struct ReaderApp::Impl final : DisplayBackend {
         value_row(LibraryView, tr("书库默认视图"), tr("点按切换"), values.library_view == "grid" ? tr("卡片") : tr("列表"), 104, 104, false, false);
         if (!values.library_flat)  // Fork: no folders in the flat library, so no folder ordering either.
             value_row(LibraryFolders, tr("书库文件夹"), tr("最近阅读排序时生效"), values.library_folders == "first" ? tr("置顶") : tr("跟随最近"), 208, 104, false, false);
-        value_row(HomeStyle, tr("主屏幕"), tr("点按切换"), values.library_home == "dashboard" ? tr("封面主页") : tr("书库"), 648, 104, false, false);
+        const bool flat = values.library_flat;  // Fork: flat library closes the gap left by the folder row.
+        value_row(HomeStyle, tr("主屏幕"), tr("点按切换"), values.library_home == "dashboard" ? tr("封面主页") : tr("书库"), flat ? 208 : 648, 104, false, false);
         value_row(KeyK1, tr("左键"), tr("点按切换动作"), key_action_name(values.key_k1), 336, 104, false, false);
         value_row(KeyK2, tr("中键"), tr("点按切换动作"), key_action_name(values.key_k2), 440, 104, false, false);
         value_row(KeyK3, tr("右键"), tr("点按切换动作"), key_action_name(values.key_k3), 544, 104, false, false);
         value_row(ScreenHome, tr("屏幕主页按钮"), tr("需先设置实体主页键"),
-                  values.screen_home || !hardware_home_key(values) ? tr("显示") : tr("隐藏"), 752, 104, false, false);
-        value_row(UiSize, tr("系统字号"), tr("菜单与书库文字，不影响正文"), values.ui_size == "small" ? tr("小") : tr("中"), 856, 104, false, false);
+                  values.screen_home || !hardware_home_key(values) ? tr("显示") : tr("隐藏"), flat ? 648 : 752, 104, false, false);
+        value_row(UiSize, tr("系统字号"), tr("菜单与书库文字，不影响正文"), values.ui_size == "small" ? tr("小") : tr("中"), flat ? 752 : 856, 104, false, false);
         footer_bar(notice());
     }
     void open_account() {

@@ -357,7 +357,12 @@ void ReaderApp::Impl::draw_library(bool decode, bool keep_cover_attempts) {
         }
         const int left = cover == Cover::Drawn ? 168 : 48;
         const int width = cover == Cover::Drawn ? 420 : 540;
-        title_lines(font, has_book() ? document.metadata().title : basename(last_book), left, 182, width, 30, true);
+        std::string resume_title = has_book() ? document.metadata().title : basename(last_book);
+        for (const char* suffix : {".epub", ".txt", ".EPUB", ".TXT"})  // Fork: no file extension on the card.
+            if (resume_title.size() > std::strlen(suffix) &&
+                resume_title.compare(resume_title.size() - std::strlen(suffix), std::string::npos, suffix) == 0)
+                resume_title.resize(resume_title.size() - std::strlen(suffix));
+        title_lines(font, resume_title, left, 182, width, 30, true);
         const auto date = library_listing.recent ? recent_date(library_listing.resume_opened_at) : "";
         if (!date.empty()) position += (position.empty() ? "" : " · ") + date;
         if (picco()) {
