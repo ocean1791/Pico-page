@@ -1,20 +1,20 @@
 {
   "manifest": 2,
   "board": "read_pico",
-  "version": "0.13.0",
+  "version": "0.14.0",
   "published_at": "2026-12-21",
-  "url": "https://raw.githubusercontent.com/ocean1791/Pico-page/ota/ota-v2/pico-page-0.13.0-read_pico-release.bin",
-  "size": 4906768,
-  "sha256": "4b2d47630c2af790dc39e6df3047cbbb404cff8b519edff5bdc1e42d0a50eeed",
+  "url": "https://raw.githubusercontent.com/ocean1791/Pico-page/ota/ota-v2/pico-page-0.14.0-read_pico-release.bin",
+  "size": 4915808,
+  "sha256": "d11b3cd5ba91574d694b06b6ea1287192b05cf592c250ac6077f2e2dfe18c1f2",
   "data_schema": {
     "progress": 2,
     "config": 1
   },
-  "notes": "**ocean1791 0.13.0**\n\n- Boox Picco style: serif UI, list settings, light dotted bars, light gray selections, rounded covers and buttons.\n- Home carousel of books in progress; flat library without folders.\n- Faster Gray8 page turns (clean every 30 pages); centred chapter titles.\n- \"Back\" key action and a back button on every screen; USB name: ocean read pico.\n",
+  "notes": "**ocean1791 0.14.0**\n\n- Picco dialogs: centred rounded card over a faded page, light gray main button, text Cancel button.\n- Settings sub-pages group rows into rounded cards; Storage shows a free-space card.\n- Asks before clearing all cache.\n- Pill buttons with gray edges and clearer gaps; sleep screen choice no longer uses black fills.\n- A set bookmark is filled gray instead of black.\n",
   "layout": "ota7",
   "notes_i18n": {
-    "zh-Hant": "**ocean1791 0.13.0**\n\n- Boox Picco style: serif UI, list settings, light dotted bars, light gray selections, rounded covers and buttons.\n- Home carousel of books in progress; flat library without folders.\n- Faster Gray8 page turns (clean every 30 pages); centred chapter titles.\n- \"Back\" key action and a back button on every screen; USB name: ocean read pico.\n",
-    "en": "**ocean1791 0.13.0**\n\n- Boox Picco style: serif UI, list settings, light dotted bars, light gray selections, rounded covers and buttons.\n- Home carousel of books in progress; flat library without folders.\n- Faster Gray8 page turns (clean every 30 pages); centred chapter titles.\n- \"Back\" key action and a back button on every screen; USB name: ocean read pico.\n",
-    "vi": "**ocean1791 0.13.0**\n\n- Giao diện kiểu Boox Picco: font serif, danh sách cài đặt, thanh chấm xám nhẹ, vùng chọn xám nhạt, bìa và nút bo góc.\n- Trang chủ lướt qua lại giữa các sách đang đọc; thư viện phẳng, không thư mục.\n- Lật trang Gray8 nhanh hơn (làm sạch mỗi 30 trang); tiêu đề chương căn giữa.\n- Phím cứng \"Quay lại\", luôn có nút quay lại; tên khi cắm PC: ocean read pico.\n"
+    "zh-Hant": "**ocean1791 0.14.0**\n\n- Picco dialogs: centred rounded card over a faded page, light gray main button, text Cancel button.\n- Settings sub-pages group rows into rounded cards; Storage shows a free-space card.\n- Asks before clearing all cache.\n- Pill buttons with gray edges and clearer gaps; sleep screen choice no longer uses black fills.\n- A set bookmark is filled gray instead of black.\n",
+    "en": "**ocean1791 0.14.0**\n\n- Picco dialogs: centred rounded card over a faded page, light gray main button, text Cancel button.\n- Settings sub-pages group rows into rounded cards; Storage shows a free-space card.\n- Asks before clearing all cache.\n- Pill buttons with gray edges and clearer gaps; sleep screen choice no longer uses black fills.\n- A set bookmark is filled gray instead of black.\n",
+    "vi": "**ocean1791 0.14.0**\n\n- Hộp thoại kiểu Picco: thẻ bo góc giữa màn hình, nền phía sau mờ đi, nút chính xám nhạt, nút Hủy dạng chữ.\n- Trang con cài đặt gom dòng thành thẻ bo góc; trang Lưu trữ có thẻ dung lượng trống.\n- Hỏi lại trước khi dọn toàn bộ bộ nhớ đệm.\n- Nút dạng viên thuốc, viền xám, cách nhau rõ hơn; chọn màn hình ngủ không còn ô đen.\n- Dấu trang khi đã đánh dấu tô xám, không tô đen.\n"
   }
 }
