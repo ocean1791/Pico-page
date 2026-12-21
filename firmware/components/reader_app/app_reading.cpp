@@ -154,6 +154,23 @@ void ReaderApp::Impl::refresh_pagination_footer() {
 
 void ReaderApp::Impl::draw_battery_icon(int center_x, int center_y) {
     if (!battery_charging && !battery_percent) return;
+    if (picco()) {
+        // Picco: soft rounded battery with three rounded bars.
+        constexpr int w = 40, h = 20, tip = 3;
+        const int x = center_x - (w + tip) / 2, y = center_y - h / 2;
+        rounded_rect(x, y, w, h, 6, 2, 3, false);
+        rounded_rect(x + w + 1, center_y - 4, tip, 8, 1, 2, 3, true);
+        if (battery_charging) {
+            static constexpr std::uint16_t bolt[] = {12, 28, 56, 112, 224, 510, 255, 14, 28, 56, 112, 224, 192};
+            for (int row = 0; row < 13; ++row)
+                for (int col = 0; col < 9; ++col)
+                    if (bolt[row] & (1U << (8 - col))) canvas.pixel(x + (w - 9) / 2 + col, y + 3 + row, 3);
+        } else {
+            const int bars = std::min(3, (*battery_percent + 32) / 33);
+            for (int bar = 0; bar < bars; ++bar) rounded_rect(x + 5 + bar * 10, y + 5, 8, h - 10, 2, 1, 3, true);
+        }
+        return;
+    }
     constexpr int width = 46, height = 22, terminal_width = 3;
     const int x = center_x - (width + terminal_width) / 2, y = center_y - height / 2;
     outline(x, y, width, height, 2, 3);

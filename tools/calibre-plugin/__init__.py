@@ -6,7 +6,7 @@ from calibre.devices.usbms.driver import USBMS
 
 class PicoPageReadPico(USBMS):
     name = 'Pico Page (Read Pico) Device Interface'
-    gui_name = 'Read Pico'
+    gui_name = 'ocean read pico'
     description = 'Send books to a MindReset Read Pico running Pico Page'
     author = 'ocean1791'
     supported_platforms = ['windows', 'osx', 'linux']
@@ -22,9 +22,9 @@ class PicoPageReadPico(USBMS):
     BCD = None
 
     # SCSI inquiry strings reported by the firmware ("PicoPage", "TF Card").
-    VENDOR_NAME = ['PICOPAGE']
-    WINDOWS_MAIN_MEM = ['TF_CARD']
-    OSX_MAIN_MEM = 'PicoPage TF Card Media'
+    VENDOR_NAME = ['OCEAN', 'PICOPAGE']
+    WINDOWS_MAIN_MEM = ['READ_PICO', 'TF_CARD']
+    OSX_MAIN_MEM = 'ocean read pico Media'
     MAIN_MEMORY_VOLUME_LABEL = 'Read Pico'
 
     EBOOK_DIR_MAIN = 'Books'

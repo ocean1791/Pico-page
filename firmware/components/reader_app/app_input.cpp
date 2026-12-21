@@ -944,6 +944,7 @@ void ReaderApp::Impl::control(int id, PageTurnOrigin turn_origin) {
         break;
     case Library:
         library_browse = false;
+        home_focus = 0;
         if (!persist()) {
             error(message);
             return;
@@ -1269,6 +1270,13 @@ void ReaderApp::Impl::control(int id, PageTurnOrigin turn_origin) {
             else if (id == Next && help_page + 1 < kHelpPages.size()) ++help_page;
             else return;
             draw_help();
+        } else if (view == View::Library && home_dashboard_active()) {
+            // Fork: swipe or tap a peeking cover to browse recently read books on the home screen.
+            const auto count = home_recents().size() + 1;
+            if (id == Prev && home_focus) --home_focus;
+            else if (id == Next && home_focus + 1 < count) ++home_focus;
+            else return;
+            draw_library();
         } else if (view == View::Library) {
             if (id == Prev && library_page)
                 --library_page;

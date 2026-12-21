@@ -351,7 +351,10 @@ void ReaderApp::Impl::draw_library(bool decode, bool keep_cover_attempts) {
         const auto cover = draw_cover(Entry{recent, basename(recent), false}, 48, 184, decode,
                                       kContinueCoverWidth, kContinueCoverHeight);
         undecoded = undecoded || cover == Cover::Undecoded;
-        if (cover == Cover::Drawn) outline(47, 183, kContinueCoverWidth + 2, kContinueCoverHeight + 2);
+        if (cover == Cover::Drawn) {
+            if (picco()) soften_corners(47, 183, kContinueCoverWidth + 2, kContinueCoverHeight + 2, 6, 3);
+            else outline(47, 183, kContinueCoverWidth + 2, kContinueCoverHeight + 2);
+        }
         const int left = cover == Cover::Drawn ? 168 : 48;
         const int width = cover == Cover::Drawn ? 420 : 540;
         title_lines(font, has_book() ? document.metadata().title : basename(last_book), left, 182, width, 30, true);
@@ -489,7 +492,8 @@ void ReaderApp::Impl::draw_library(bool decode, bool keep_cover_attempts) {
                     title_lines(font, label, x + 18, y + 20, 148, 28, true, 4);
                     canvas.fill_rect(x + 18, y + 228, 48, 2, 1);
                 }
-                outline(x, y, kLibraryCoverWidth, kLibraryCoverHeight);
+                if (picco()) soften_corners(x, y, kLibraryCoverWidth, kLibraryCoverHeight, 10, cover == Cover::Drawn ? 3 : 1);
+                else outline(x, y, kLibraryCoverWidth, kLibraryCoverHeight);
             }
             if (entry.directory) text(entry.status, x, y + 264, 22, kLibraryCoverWidth, 3);
             else {
@@ -521,7 +525,10 @@ void ReaderApp::Impl::draw_library(bool decode, bool keep_cover_attempts) {
                                                                             kRowCoverWidth, kRowCoverHeight);
             undecoded = undecoded || cover == Cover::Undecoded;
             const bool has_cover_slot = cover != Cover::None;
-            if (has_cover_slot) outline(36, cover_top - 1, kRowCoverWidth + 2, kRowCoverHeight + 2);
+            if (has_cover_slot) {
+                if (picco()) soften_corners(36, cover_top - 1, kRowCoverWidth + 2, kRowCoverHeight + 2, 5, 3);
+                else outline(36, cover_top - 1, kRowCoverWidth + 2, kRowCoverHeight + 2);
+            }
             const int left = has_cover_slot ? 118 : 36;
             const auto date = library_listing.recent ? recent_date(entry.opened_at) : "";
             const auto status = entry.directory ? entry.status + " ›" : entry.status;
@@ -560,24 +567,54 @@ void ReaderApp::Impl::draw_home(bool decode) {
     const std::string current = has_book() ? book_path : last_book;
     constexpr int cover_w = 300, cover_h = 408, cover_x = (684 - cover_w) / 2, cover_y = 44;
     constexpr int side_w = 216, side_h = 294, side_y = cover_y + (cover_h - side_h) / 2;
-    // Neighbouring books peek in from both edges, like a carousel.
-    std::vector<std::size_t> others;
-    for (std::size_t i = 0; i < library_listing.entries.size() && others.size() < 2; ++i) {
-        const auto& entry = library_listing.entries[i];
-        if (!entry.directory && entry.path != current) others.push_back(i);
-    }
-    for (std::size_t n = 0; n < others.size(); ++n) {
-        auto& entry = library_listing.entries[others[n]];
-        describe(entry);
-        const int x = n == 0 ? 30 - side_w : 654;
-        const auto cover = draw_cover(entry, x, side_y, decode, side_w, side_h);
+    // Fork: carousel of the current book and other recently opened books; neighbours peek in from both edges.
+    const auto recents = home_recents();
+    if (home_focus > recents.size()) home_focus = 0;
+    const std::size_t count = recents.size() + (current.empty() ? 0 : 1);
+    const auto entry_at = [&](std::size_t k) -> Entry* {  // nullptr = the current book
+        if (!current.empty()) { if (!k) return nullptr; --k; }
+        return k < recents.size() ? &library_listing.entries[recents[k]] : nullptr;
+    };
+    const auto parse_percent = [](const std::string& value) {
+        const auto at = value.rfind('%');
+        if (at == std::string::npos) return std::string();
+        auto start = at;
+        while (start > 0 && (std::isdigit(static_cast<unsigned char>(value[start - 1])) || value[start - 1] == '.')) --start;
+        return start < at ? value.substr(start, at - start + 1) : std::string();
+    };
+    for (int side = -1; side <= 1; side += 2) {
+        if ((side < 0 && !home_focus) || (side > 0 && home_focus + 1 >= count)) continue;
+        const std::size_t k = home_focus + side;
+        Entry* other = entry_at(k);
+        const auto path = other ? other->path : current;
+        if (other) describe(*other);
+        const int x = side < 0 ? 30 - side_w : 654;
+        const auto cover = draw_cover(other ? *other : Entry{current, basename(current), false}, x, side_y, decode, side_w, side_h);
         undecoded = undecoded || cover == Cover::Undecoded;
         if (cover != Cover::Drawn) canvas.fill_rect(x, side_y, side_w, side_h, 13);
-        outline(x, side_y, side_w, side_h);
-        hits.push_back({n == 0 ? 0 : 654, side_y, 30, side_h, EntryBase + static_cast<int>(others[n])});
+        if (picco()) soften_corners(x, side_y, side_w, side_h, 10, 3); else outline(x, side_y, side_w, side_h);
+        (void)path;
+        hits.push_back({side < 0 ? 0 : 600, side_y, 84, side_h, side < 0 ? Prev : Next});
     }
     std::string title, author, percent;
-    if (!current.empty()) {
+    Entry* focused = current.empty() ? nullptr : entry_at(home_focus);
+    if (focused) {
+        describe(*focused);
+        const auto cover = draw_cover(*focused, cover_x, cover_y, decode, cover_w, cover_h);
+        undecoded = undecoded || cover == Cover::Undecoded;
+        title = entry_title(*focused);
+        if (cover != Cover::Drawn) {
+            canvas.fill_rect(cover_x, cover_y, cover_w, cover_h, 14);
+            title_lines(font, title, cover_x + 24, cover_y + 40, cover_w - 48, 30, true, 5);
+        }
+        if (picco()) soften_corners(cover_x, cover_y, cover_w, cover_h, 12, 3); else outline(cover_x, cover_y, cover_w, cover_h, 2);
+        hits.push_back({cover_x, cover_y, cover_w, cover_h,
+                        EntryBase + static_cast<int>(recents[home_focus - 1])});
+        percent = parse_percent(focused->status);
+        for (const char* suffix : {".epub", ".txt"})
+            if (title.size() > std::strlen(suffix) && title.compare(title.size() - std::strlen(suffix), std::string::npos, suffix) == 0)
+                title.resize(title.size() - std::strlen(suffix));
+    } else if (!current.empty()) {
         const auto cover = draw_cover(Entry{current, basename(current), false}, cover_x, cover_y, decode, cover_w, cover_h);
         undecoded = undecoded || cover == Cover::Undecoded;
         if (cover != Cover::Drawn) {
@@ -585,7 +622,7 @@ void ReaderApp::Impl::draw_home(bool decode) {
             title_lines(font, has_book() ? document.metadata().title : basename(current), cover_x + 24, cover_y + 40,
                         cover_w - 48, 30, true, 5);
         }
-        outline(cover_x, cover_y, cover_w, cover_h, 2);
+        if (picco()) soften_corners(cover_x, cover_y, cover_w, cover_h, 12, 3); else outline(cover_x, cover_y, cover_w, cover_h, 2);
         hits.push_back({cover_x, cover_y, cover_w, cover_h, Tools});
         title = has_book() ? document.metadata().title : basename(current);
         if (!has_book())
@@ -602,17 +639,22 @@ void ReaderApp::Impl::draw_home(bool decode) {
                 if (library_resume_position) position = *library_resume_position;
                 else if (cover_attempts < kCoverAttempts) request_library_item(last_book).position = true;
             } else position = store.recalled_position(last_book, settings.language).second;
-            const auto at = position.rfind('%');
-            if (at != std::string::npos) {
-                auto start = at;
-                while (start > 0 && (std::isdigit(static_cast<unsigned char>(position[start - 1])) || position[start - 1] == '.')) --start;
-                percent = position.substr(start, at - start + 1);
-            }
+            percent = parse_percent(position);
         }
     } else {
         canvas.fill_rect(cover_x, cover_y, cover_w, cover_h, 14);
-        outline(cover_x, cover_y, cover_w, cover_h, 2);
+        if (picco()) soften_corners(cover_x, cover_y, cover_w, cover_h, 12, 3); else outline(cover_x, cover_y, cover_w, cover_h, 2);
         center(tr("书库里还没有书"), cover_x, cover_y + cover_h / 2 - 16, cover_w, 24, 3);
+    }
+    if (count > 1) {
+        // Position dots under the carousel.
+        const int dots = static_cast<int>(std::min<std::size_t>(count, 12)), gap = 18;
+        const int start = 342 - (dots - 1) * gap / 2;
+        for (int i = 0; i < dots; ++i) {
+            const bool on = static_cast<std::size_t>(i) == std::min<std::size_t>(home_focus, 11);
+            if (on) rounded_rect(start + i * gap - 5, cover_y + cover_h + 212, 10, 10, 5, 2, 1, true);
+            else rounded_rect(start + i * gap - 3, cover_y + cover_h + 214, 6, 6, 3, 1, 8, true);
+        }
     }
     if (!title.empty()) {
         const int width = std::min(text_width(font, title, 30), 620);

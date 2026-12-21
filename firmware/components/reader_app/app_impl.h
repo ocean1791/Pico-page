@@ -631,6 +631,17 @@ struct ReaderApp::Impl final : DisplayBackend {
                !library_scan_failed();
     }
     void draw_home(bool decode);
+    /** Fork: home carousel focus; 0 is the current book, k >= 1 the k-th other recently opened book. */
+    std::size_t home_focus = 0;
+    std::vector<std::size_t> home_recents() const {
+        std::vector<std::size_t> found;
+        const std::string current = has_book() ? book_path : last_book;
+        for (std::size_t i = 0; i < library_listing.entries.size() && found.size() < 12; ++i) {
+            const auto& entry = library_listing.entries[i];
+            if (!entry.directory && entry.path != current && entry.opened_at > 0) found.push_back(i);
+        }
+        return found;
+    }
     void fork_control(int id);
     ContentJob::CoverSource& request_library_item(const std::string& path);
     void clear_library_labels() {
@@ -1498,12 +1509,28 @@ struct ReaderApp::Impl final : DisplayBackend {
     }
     // Top status strip: clock on the left, battery percentage and icon on the right.
     void status_strip() {
-        text(reading_footer::clock(std::time(nullptr), settings.timezone_offset_minutes), 24, 4, 18, 120, 3);
+        // Fork: Picco sits the strip a little lower, away from the bezel.
+        const int top = picco() ? 10 : 4, middle = picco() ? 21 : 15;
+        text(reading_footer::clock(std::time(nullptr), settings.timezone_offset_minutes), 28, top, 18, 120, 3);
         if (battery_percent && !battery_charging) {
             const auto percent = std::to_string(*battery_percent) + "%";
-            text(percent, 600 - text_width(percent, 18), 4, 18, 80, 3);
+            text(percent, 600 - text_width(percent, 18), top, 18, 80, 3);
         }
-        if (battery_percent || battery_charging) draw_battery_icon(636, 15);
+        if (battery_percent || battery_charging) draw_battery_icon(636, middle);
+    }
+    /** Fork: soften a drawn image's corners (paper-white outside a quarter circle) with a hairline edge. */
+    void soften_corners(int x, int y, int w, int h, int r = 8, std::uint8_t edge = 10) {
+        for (int row = 0; row < r; ++row) {
+            const int dy = r - row;
+            int inset = 0;
+            while (inset < r && (r - inset) * (r - inset) + dy * dy > r * r) ++inset;
+            if (!inset) continue;
+            canvas.fill_rect(x, y + row, inset, 1, 15);
+            canvas.fill_rect(x + w - inset, y + row, inset, 1, 15);
+            canvas.fill_rect(x, y + h - 1 - row, inset, 1, 15);
+            canvas.fill_rect(x + w - inset, y + h - 1 - row, inset, 1, 15);
+        }
+        rounded_rect(x, y, w, h, r, 1, edge, false);
     }
     void outline(int x, int y, int w, int h, int weight = 2, std::uint8_t gray = 1) {
         canvas.fill_rect(x, y, w, weight, gray);

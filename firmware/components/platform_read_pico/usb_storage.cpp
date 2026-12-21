@@ -117,7 +117,7 @@ bool start_usb_storage(std::string& error) {
     if (result != ESP_OK) { error = esp_err_to_name(result); return false; }
     invalidated.store(false); ejected.store(false); accepting.store(true);
     tinyusb_config_t config = TINYUSB_DEFAULT_CONFIG();
-    static const char* strings[] = {"\x09\x04", "Pico Page", "Pico Page TF Card", "PICO-PAGE-TF", "TF Card"};
+    static const char* strings[] = {"\x09\x04", "ocean1791", "ocean read pico", "PICO-PAGE-TF", "ocean read pico"};
     config.descriptor.string = strings;
     config.descriptor.string_count = 5;
     usb_console_phy = UsbConsolePhyState{
@@ -160,8 +160,9 @@ extern "C" {
 void msc_storage_mount_to_usb(void) {}
 void msc_storage_mount_to_app(void) {}
 void tud_msc_inquiry_cb(uint8_t, uint8_t vendor[8], uint8_t product[16], uint8_t revision[4]) {
-    std::memcpy(vendor, "PicoPage", 8);
-    std::memcpy(product, "TF Card         ", 16);
+    // Fork: Windows shows "ocean read pico USB Device".
+    std::memcpy(vendor, "ocean   ", 8);
+    std::memcpy(product, "read pico       ", 16);
     std::memcpy(revision, "1.0 ", 4);
 }
 bool tud_msc_test_unit_ready_cb(uint8_t lun) {
