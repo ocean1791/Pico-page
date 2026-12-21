@@ -119,7 +119,7 @@ std::pair<std::uint64_t, std::uint64_t> ReaderApp::Impl::estimated_position(std:
 }
 
 void ReaderApp::Impl::reading_header(bool panel) {
-    canvas.fill_rect(0, 0, 684, 104, 15);
+    canvas.fill_rect(0, 0, 684, 104, picco() ? kPiccoBar : 15);  // Fork: Picco bars sit on the lightest gray.
     const auto back_label = panel ? tr("‹ 正文") : tr("‹ 书库");
     int chapter_left = 32 + std::max(100, text_width(back_label, 28) + 16);
     if (panel) text(back_label, 28, 32, 28, chapter_left - 32);
@@ -127,7 +127,7 @@ void ReaderApp::Impl::reading_header(bool panel) {
     else {
         // Round home button, as on the other screens.
         ring(64, 52, 30, 2);
-        ui_icon(ui_icons::kHome, 64, 52, 1);
+        ui_icon(ui_icons::kHome, 64, 52, 1, ui_icons::kSize, picco() ? kPiccoBar : 15);
         chapter_left = 132;
     }
     if (panel || screen_home_visible()) hits.push_back({0, 0, chapter_left - 4, 104, panel ? Back : Library});

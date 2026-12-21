@@ -1381,7 +1381,8 @@ struct ReaderApp::Impl final : DisplayBackend {
     /** Fork: Boox Picco look (serif interface). Classic layout stays for the sans interface and upstream tests. */
     bool picco() const { return ui_serif; }
     /** Fork Picco gray scale (0 black .. 15 white; Gray8 page updates keep 8 even steps). */
-    static constexpr std::uint8_t kPiccoSelect = 4;   // selected tab, switch, button fill
+    static constexpr std::uint8_t kPiccoSelect = 6;   // selected tab, switch, button fill (user: gray 5-6, never black)
+    static constexpr std::uint8_t kPiccoBar = 14;     // reading header and toolbar background (lightest gray)
     static constexpr std::uint8_t kPiccoRule = 9;     // dotted separators and bar edges
     std::size_t typography_page = 0;
     /** Picco list row with round −/+ buttons around the value. */
@@ -1487,7 +1488,8 @@ struct ReaderApp::Impl final : DisplayBackend {
     // Picco order: Aa, table of contents, bookmarks, adjustments.
     static constexpr int kPiccoTabIds[] = {Typography, ContentsTab, BookmarksTab, Refresh};
     void icon_tab_bar(int top, int active, const int* ids = kPanelTabIds, int count = 4, int height = 100) {
-        canvas.fill_rect(0, top, 684, height, 15);
+        const std::uint8_t paper = picco() ? kPiccoBar : 15;
+        canvas.fill_rect(0, top, 684, height, paper);
         for (int i = 0; i < count; ++i) {
             const int x = i * 684 / count, width = (i + 1) * 684 / count - x;
             const bool on = ids[i] == active;
@@ -1495,7 +1497,7 @@ struct ReaderApp::Impl final : DisplayBackend {
             if (on) canvas.fill_rect(x, top, width, height, fill);
             else if (i && ids[i - 1] != active)
                 for (int y = top + 16; y < top + height - 16; y += 4) canvas.fill_rect(x, y, 2, 2, picco() ? kPiccoRule : 3);
-            tool_icon(ids[i], x + width / 2, top + height / 2, on ? 15 : 1, on ? fill : 15);
+            tool_icon(ids[i], x + width / 2, top + height / 2, on ? 15 : 1, on ? fill : paper);
             hits.push_back({x, top, width, height, ids[i]});
         }
         if (picco()) {
@@ -1830,11 +1832,11 @@ struct ReaderApp::Impl final : DisplayBackend {
     }
     int typography_strip_top() const { return typography_tabs_top() - panel_strip; }
     void tabs(int top, int active) {
-        canvas.fill_rect(0, top - panel_strip, 684, panel_strip, 15);
+        canvas.fill_rect(0, top - panel_strip, 684, panel_strip, picco() ? kPiccoBar : 15);
         if (picco()) canvas.line(0, top - panel_strip, 683, top - panel_strip, kPiccoRule, 2);  // Fork: soft sheet edge.
         else canvas.line(0, top - panel_strip, 683, top - panel_strip, 1, 3);
         // Collapse handle: a caret centred in the strip.
-        ui_icon(ui_icons::kCaretDown, 342, top - panel_strip / 2, 3);
+        ui_icon(ui_icons::kCaretDown, 342, top - panel_strip / 2, 3, ui_icons::kSize, picco() ? kPiccoBar : 15);
         hits.push_back({0, top - panel_strip, 684, panel_strip, Back});
         if (picco()) {
             if (active == Contents) active = contents_bookmarks ? BookmarksTab : ContentsTab;

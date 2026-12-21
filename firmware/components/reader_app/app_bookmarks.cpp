@@ -79,7 +79,7 @@ bool ReaderApp::Impl::finish_bookmark(bool redraw) {
 
 void ReaderApp::Impl::draw_toolbar() {
     // Fork: Boox-style icon tab bar; opening a tab shows the same bar on top of its panel.
-    canvas.fill_rect(0, toolbar_top, 684, 1216 - toolbar_top, 15);
+    canvas.fill_rect(0, toolbar_top, 684, 1216 - toolbar_top, picco() ? kPiccoBar : 15);
     if (!picco()) canvas.line(0, toolbar_top, 683, toolbar_top, 1, 3);
     if (picco()) icon_tab_bar(toolbar_top + 8, 0, kPiccoTabIds, 4, 120);
     else icon_tab_bar(toolbar_top + 8, 0, kToolbarIds, 5, 120);
