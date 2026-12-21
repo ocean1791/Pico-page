@@ -1392,8 +1392,9 @@ struct ReaderApp::Impl final : DisplayBackend {
     void bar_fill(int x, int y, int w, int h) {
         canvas.fill_rect(x, y, w, h, 15);
         if (!picco()) return;
-        for (int row = 2; row < h; row += 4)
-            for (int col = (row / 4) % 2 ? 2 : 0; col < w; col += 4) canvas.pixel(x + col, y + row, 8);
+        // 2x2 dots on a staggered 8 px grid: visible as a texture on the 300 ppi panel, not a flat gray.
+        for (int row = 3; row + 1 < h; row += 8)
+            for (int col = (row / 8) % 2 ? 6 : 2; col + 1 < w; col += 8) canvas.fill_rect(x + col, y + row, 2, 2, 6);
     }
     /** Ink on a selected fill: white on dark selections, black on light ones. */
     std::uint8_t select_ink() const { return picco() && kPiccoSelect > 7 ? 1 : 15; }
