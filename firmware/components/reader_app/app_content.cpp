@@ -134,6 +134,14 @@ void ReaderApp::Impl::prepare_next(const std::function<bool()>& stop) {
 void ReaderApp::Impl::poll_covers(bool input_pending) {
     if (poll_library_scan(input_pending)) return;
     if (!library_work_allowed() && (cover_job || pending_covers)) cancel_covers();
+    if (cover_job && cover_job->request.warm_covers_only) {
+        // Visible covers and rescans come first: stop the background warm-up for them.
+        if (pending_covers || library_listing_dirty) cover_job->cancel();
+        if (!cover_job->done()) return;
+        if (cover_job->result.failure_kind != ContentFailureKind::Cancelled)
+            for (const auto& source : cover_job->request.covers) covers_warmed.insert(source.path);
+        cover_job.reset();
+    }
     if (cover_job) {
         if (!cover_job->done()) return;
         auto job = std::move(cover_job);
@@ -182,6 +190,9 @@ void ReaderApp::Impl::poll_covers(bool input_pending) {
         }
     }
     if (pending_covers && pending_covers->generation != cover_generation) pending_covers.reset();
+    if (!pending_covers && !cover_job && !input_pending && !display.busy() && !save_job && !bookmark_job &&
+        !foreground_job && !pending_content && !counting_job && std::chrono::steady_clock::now() >= cover_retry_after &&
+        schedule_cover_warmup()) return;
     if (input_pending || !pending_covers || display.busy() || save_job || bookmark_job || foreground_job || pending_content || counting_job ||
         std::chrono::steady_clock::now() < cover_retry_after) return;
     cover_job = std::make_unique<ContentJob>(std::move(*pending_covers)); pending_covers.reset();
@@ -366,7 +377,7 @@ bool ReaderApp::Impl::begin_chapter(std::size_t index, std::uint32_t part, Conte
         content_loading = true; view = View::Loading; hits.clear(); loading_cancel = {};
         chapter_feedback_after = std::chrono::steady_clock::now() + std::chrono::seconds(1);
     } else loading(tr("正在准备章节…"));
-    clear_body_cache(); clear_prefetch(); covers.clear(); release(chapter); page = {};
+    clear_body_cache(); clear_prefetch(); release_covers_if_tight(); release(chapter); page = {};
     author_fonts.clear(); author_fonts_released = false;
     if (prepared) { ++chapter_prefetch_hits; finish_chapter(*prepared, origin); }
     return true;
@@ -783,6 +794,34 @@ void ReaderApp::Impl::poll_counting_job() {
         if (result.last_part) finish_counting();
         else { ++counting_part; counting_offset = 0; add_counting_part(); }
     }
+}
+
+bool ReaderApp::Impl::schedule_cover_warmup() {
+    if (!async_content || !library_work_allowed() || library_listing_dirty) return false;
+    ContentJob::Request request;
+    request.kind = ContentJob::Kind::LibraryCovers;
+    request.root = root;
+    request.generation = cover_generation;
+    request.library_language = settings.language;
+    request.warm_covers_only = true;
+    constexpr std::size_t batch = 3;
+    for (const auto& entry : library_listing.entries) {
+        if (entry.directory || txt_name(entry.path) || covers_warmed.count(entry.path)) continue;
+        if (std::any_of(covers.begin(), covers.end(), [&](const auto& cover) { return cover.path == entry.path; })) {
+            covers_warmed.insert(entry.path);
+            continue;
+        }
+        request.covers.push_back({entry.path, true, false, false, false});
+        if (request.covers.size() == batch) break;
+    }
+    if (request.covers.empty()) return false;
+    cover_job = std::make_unique<ContentJob>(std::move(request));
+    if (!cover_job->start()) {
+        for (const auto& source : cover_job->request.covers) covers_warmed.insert(source.path);
+        cover_job.reset();
+        return false;
+    }
+    return true;
 }
 
 }

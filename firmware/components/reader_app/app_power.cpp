@@ -85,7 +85,7 @@ void ReaderApp::Impl::draw_power(const std::string& preview_notice) {
         for (int i = 0; i < 4; ++i) {
             const int x = 24 + (i % 2) * 318, y = 184 + (i / 2) * 100;
             const bool selected = draft.sleep_screen == style_values[i];
-            rounded_rect(x + 6, y + 6, 306, 84, 42, 2, selected ? kPiccoSelect : 9, selected);
+            rounded_rect(x + 6, y + 6, 306, 84, 42, 2, selected ? kPiccoSelect : kPiccoEdge, selected);
             button_label(style_labels[i], x + 6, y + 6, 306, 84, 25, 1, selected);
             hits.push_back({x, y, 318, 100, style_actions[i]});
         }

@@ -170,6 +170,7 @@ void ReaderApp::Impl::back() {
         return;
     }
     if (view == View::Library) {
+        library_selecting = false; library_delete_confirm = false; library_selected.clear();
         if (folder.empty() && library_browse && settings.library_home == "dashboard") {
             library_browse = false;
             draw_library();
@@ -652,7 +653,20 @@ void ReaderApp::Impl::fork_control(int id) {
 
 void ReaderApp::Impl::control(int id, PageTurnOrigin turn_origin) {
     if ((id >= KeyK1 && id <= UiSize) || id == LibrarySearch) { fork_control(id); return; }
-    if (id == CacheClearConfirm || id == CacheClearCancel) {
+    if (id >= LibraryFilterNext && id <= LibraryDeleteCancel) {
+        if (view == View::Library) library_fork_control(id);
+        return;
+    }
+    if (view == View::Library && library_selecting && id >= EntryBase && id < TocBase) {
+        const auto i = static_cast<std::size_t>(id - EntryBase);
+        if (i < library_listing.entries.size() && !library_listing.entries[i].directory && !library_delete_confirm) {
+            const auto& path = library_listing.entries[i].path;
+            if (!library_selected.erase(path)) library_selected.insert(path);
+            draw_library(); overlay();
+        }
+        return;
+    }
+        if (id == CacheClearConfirm || id == CacheClearCancel) {
         if (view != View::StorageSettings) return;
         storage_confirming = false;
         if (id == CacheClearConfirm) { begin_storage(true); return; }
@@ -1480,6 +1494,7 @@ void ReaderApp::Impl::go_back() {
     if (content_loading || view == View::Portal || usb_prepared) { force_refresh(); return; }
     if (view == View::Reading && image_viewing) { close_image_viewer(); return; }
     if (view == View::Reading) { go_home(); return; }
+    if (view == View::Library && library_selecting) { library_fork_control(LibrarySelect); return; }
     if (view == View::Library) {
         if (!folder.empty() || (library_browse && settings.library_home == "dashboard")) { go_home(); return; }
         return;  // Already at the top: back does nothing (no 1.5 s full refresh).

@@ -70,6 +70,7 @@ void ReaderApp::Impl::draw_library_problem(int top) {
 
 void ReaderApp::Impl::adopt_library_listing(LibraryListing listing, const ReaderSettings& options) {
     library_listing = std::move(listing);
+    if (!async_content) filter_library_listing(store, root, options.language, library_filter, library_listing, {});
     if (!library_search.empty()) {
         const auto query = fold_search(library_search);
         auto& entries = library_listing.entries;
@@ -95,7 +96,8 @@ void ReaderApp::Impl::adopt_library_listing(LibraryListing listing, const Reader
 void ReaderApp::Impl::scan_library(LibraryScanMode mode) {
     if (message == library_scan_notice() || message == tr("最近阅读记录无法读取，暂按书名排序")) message.clear();
     const bool returning = mode == LibraryScanMode::ReturnFromReading;
-    const bool reuse_entries = (returning || mode == LibraryScanMode::ReuseEntries) && controlled_storage &&
+    const bool reuse_entries = library_filter == LibraryFilter::All &&
+        (returning || mode == LibraryScanMode::ReuseEntries) && controlled_storage &&
         (!library_listing_dirty || library_listing_refresh != LibraryListingRefresh::Scan) &&
         (library_listing.status == LibraryScan::Complete || library_listing.status == LibraryScan::Limited);
     library_listing_refresh = !reuse_entries ? LibraryListingRefresh::Scan :
@@ -160,6 +162,11 @@ bool ReaderApp::Impl::poll_library_scan(bool input_pending) {
         }
         return true;
     }
+    if (cover_job && cover_job->request.warm_covers_only && library_listing_dirty) {
+        cover_job->cancel();
+        if (!cover_job->done()) return true;
+        cover_job.reset();
+    }
     if (!library_visible || !library_listing_dirty || cover_job) return false;
     if (input_pending || display.busy() || save_job || bookmark_job || foreground_job || pending_content || counting_job)
         return true;
@@ -176,6 +183,7 @@ bool ReaderApp::Impl::poll_library_scan(bool input_pending) {
     auto& work = *request.library_scan;
     work.resume = has_book() ? book_path : last_book;
     work.reuse_listing = library_listing_refresh != LibraryListingRefresh::Scan;
+    work.filter = library_filter;
     cover_job = std::make_unique<ContentJob>(std::move(request));
     if (!cover_job->start()) {
         const auto failure = cover_job->start_failure();
@@ -288,7 +296,16 @@ void ReaderApp::Impl::draw_library(bool decode, bool keep_cover_attempts) {
     }
     const bool dashboard_browse = folder.empty() && settings.library_home == "dashboard";
     const std::string library_title = library_search.empty() ? std::string(tr("书库")) : "“" + library_search + "”";
-    if (dashboard_browse) header(library_title, Back, tr("书库"), 560);
+    const bool selecting = picco() && dashboard_browse && library_selecting;
+    if (selecting) {
+        header(trf("已选 {count} 本", {{"count", std::to_string(library_selected.size())}}), LibrarySelect, tr("书库"), 520);
+        const auto label = std::string(tr("删除"));
+        const int w = text_width(label, 26) + 48;
+        const bool any = !library_selected.empty();
+        rounded_rect(660 - w, 66 - 26, w, 52, 26, 2, any ? kPiccoEdge : 10, false);
+        center(label, 660 - w, top_for_middle(ui, 26, 66), w, 26, any ? 1 : 8, true);
+        if (any) hits.push_back({660 - w - 12, 0, w + 24, 104, LibraryDeleteSelected});
+    } else if (dashboard_browse) header(library_title, Back, tr("书库"), picco() ? 470 : 560);
     else if (folder.empty()) header(library_title, 0, "", card_available ? 160 : 388);
     else {
         const auto slash = folder.find_last_of('/');
@@ -298,10 +315,17 @@ void ReaderApp::Impl::draw_library(bool decode, bool keep_cover_attempts) {
                parent_is_library ? nullptr : &font);
         hits.back() = {0, 0, 396, 104, Back};
     }
-    if (folder.empty() && card_available) {
+    if (folder.empty() && card_available && !selecting) {
         // Fork: search button (magnifier), or a clear button while a search is active.
-        const int cx = dashboard_browse ? 620 : 186, cy = dashboard_browse ? 62 : 52;
-        ring(cx, cy, 30, 2);
+        const bool soft = picco() && dashboard_browse;
+        const int cx = dashboard_browse ? (soft ? 612 : 620) : 186, cy = dashboard_browse ? (soft ? 66 : 62) : 52;
+        ring(cx, cy, soft ? 26 : 30, 2, soft ? 3 : 1);
+        if (soft && !library_listing.entries.empty()) {
+            const auto label = std::string(tr("选择"));
+            const int w = text_width(label, 24);
+            text(label, cx - 26 - 24 - w, top_for_middle(ui, 24, cy), 24, w, 1);
+            hits.push_back({cx - 26 - 36 - w, 0, w + 24, 104, LibrarySelect});
+        }
         if (library_search.empty()) {
             ring(cx - 4, cy - 4, 10, 3);
             canvas.line(cx + 4, cy + 4, cx + 12, cy + 12, 1, 4);
@@ -344,7 +368,7 @@ void ReaderApp::Impl::draw_library(bool decode, bool keep_cover_attempts) {
                 if (!recalled.second.empty()) position = recalled.first + " · " + recalled.second;
             }
         }
-        if (picco()) rounded_rect(24, resume_top, 636, resume_height, 18, 2, 10, false);
+        if (picco()) rounded_rect(24, resume_top, 636, resume_height, 18, 2, kPiccoCard, false);
         else outline(24, resume_top, 636, resume_height, 3);
         text(tr("继续阅读"), 48, 146, 22, 520, picco() ? 6 : 3);
         const auto recent = has_book() ? book_path : last_book;
@@ -388,6 +412,13 @@ void ReaderApp::Impl::draw_library(bool decode, bool keep_cover_attempts) {
         hits.push_back({24, resume_top, 636, resume_height, Tools});
         top = resume_top + resume_height + 20;
     }
+    if (library_listing.entries.empty() && !library_listing.omitted_entry && library_filter != LibraryFilter::All &&
+        card_available && !library_scan_failed()) {
+        text(trf("没有「{filter}」的书", {{"filter", library_filter_label()}}), 36, top + 120, 34, 612, 1, true);
+        button(LibraryFilterNext, tr("显示全部"), 24, top + 200, 636, 96);
+        footer_bar(notice());
+        return;
+    }
     if (library_listing.entries.empty() && !library_listing.omitted_entry) {
         if (card_available && !library_scan_failed() && folder.empty() && top == 104) {
             draw_first_use();
@@ -425,7 +456,19 @@ void ReaderApp::Impl::draw_library(bool decode, bool keep_cover_attempts) {
     constexpr int controls_height = 88, controls_label_size = 22;
     const int controls_middle = top + controls_height / 2;
     const int count_size = mixed_count ? 20 : controls_label_size;
-    if (text_width(count, count_size) > 252) {
+    if (picco() && dashboard_browse) {
+        const auto chip = std::string(library_filter_label());
+        const int chip_w = text_width(chip, 22) + 64;
+        const bool filtered = library_filter != LibraryFilter::All;
+        rounded_rect(28, controls_middle - 24, chip_w, 48, 24, 2, filtered ? kPiccoSelect : kPiccoEdge, filtered);
+        text(chip, 28 + 20, top_for_middle(ui, 22, controls_middle), 22, chip_w - 52, 1, filtered);
+        const int caret_x = 28 + chip_w - 24;
+        canvas.line(caret_x - 5, controls_middle - 3, caret_x, controls_middle + 3, 1, 2);
+        canvas.line(caret_x + 5, controls_middle - 3, caret_x, controls_middle + 3, 1, 2);
+        const auto shown = trf("{count} 本", {{"count", std::to_string(books)}});
+        text(shown, 28 + chip_w + 14, top_for_middle(ui, 20, controls_middle), 20, 252 - chip_w, 3);
+        hits.push_back({16, top, chip_w + 24, controls_height, LibraryFilterNext});
+    } else if (text_width(count, count_size) > 252) {
         const int count_height = title_lines(count, 0, 0, 252, count_size, false, 2, 3, false);
         title_lines(count, 36, top + (controls_height - count_height) / 2, 252, count_size, false, 2, 3);
     } else {
@@ -451,9 +494,10 @@ void ReaderApp::Impl::draw_library(bool decode, bool keep_cover_attempts) {
         const int seg_y = controls_middle - seg_h / 2;
         rounded_rect(seg_x, seg_y, seg_w, seg_h, seg_h / 2, 2, 1, false);
         const int half = seg_w / 2;
-        rounded_rect(library_grid ? seg_x + half : seg_x, seg_y, half, seg_h, seg_h / 2, 2, 1, true);
-        ui_icon(ui_icons::kList, seg_x + half / 2, controls_middle, library_grid ? 1 : 15, ui_icons::kSize, library_grid ? 15 : 1);
-        const std::uint8_t grid_ink = library_grid ? 15 : 1;
+        rounded_rect(library_grid ? seg_x + half : seg_x, seg_y, half, seg_h, seg_h / 2, 2, kPiccoSelect, true);
+        rounded_rect(seg_x, seg_y, seg_w, seg_h, seg_h / 2, 2, 1, false);
+        ui_icon(ui_icons::kList, seg_x + half / 2, controls_middle, 1, ui_icons::kSize, library_grid ? 15 : kPiccoSelect);
+        const std::uint8_t grid_ink = 1;
         const int gx = seg_x + half + half / 2 - 13, gy = controls_middle - 13;
         for (int r = 0; r < 2; ++r)
             for (int c = 0; c < 2; ++c) canvas.fill_rect(gx + c * 15, gy + r * 15, 11, 11, grid_ink);
@@ -476,7 +520,9 @@ void ReaderApp::Impl::draw_library(bool decode, bool keep_cover_attempts) {
         const auto label = entry_title(entry);
         if (library_grid) {
             const int x = 36 + static_cast<int>((i - begin) % 3) * 214;
-            const int y = top + 112 + static_cast<int>((i - begin) / 3) * 320;
+            // Picco: a little more air between rows so a title never touches the cover below.
+            const int y = picco() ? top + 100 + static_cast<int>((i - begin) / 3) * 332
+                                  : top + 112 + static_cast<int>((i - begin) / 3) * 320;
             if (entry.directory && picco()) {
                 // Picco folder card: rounded outline with a tab and the name centred.
                 rounded_rect(x + 8, y, 72, 26, 8, 2, 1, true);
@@ -516,8 +562,10 @@ void ReaderApp::Impl::draw_library(bool decode, bool keep_cover_attempts) {
                     canvas.fill_rect(x, y + kLibraryCoverHeight + 4, kLibraryCoverWidth * percent / 100, 4, 1);
                 }
                 text(font, label, x, y + kLibraryCoverHeight + 12, 22, kLibraryCoverWidth, 1, true);
-                text(entry.status, x, y + kLibraryCoverHeight + 42, 20, kLibraryCoverWidth, 3);
+                text(entry.status, x, y + kLibraryCoverHeight + (picco() ? 38 : 42), 20, kLibraryCoverWidth, 3);
             }
+            if (selecting && !entry.directory)
+                selection_mark(x + kLibraryCoverWidth - 28, y + 28, library_selected.count(entry.path) != 0);
             hits.push_back({x, y, kLibraryCoverWidth, kLibraryCoverHeight + 68, EntryBase + static_cast<int>(i)});
         } else {
             constexpr int row_height = library_list_row_height, content_right = 648;
@@ -550,11 +598,22 @@ void ReaderApp::Impl::draw_library(bool decode, bool keep_cover_attempts) {
             text(status, content_right - status_width, top_for_middle(ui, status_size, row_middle + (date.empty() ? 0 : 18)),
                  status_size, status_width, 3);
             canvas.line(36, y + row_height - 1, content_right, y + row_height - 1, 12, divider_width);
+            if (selecting && !entry.directory) {
+                canvas.fill_rect(568, y + 4, 92, row_height - 8, 15);
+                selection_mark(624, row_middle, library_selected.count(entry.path) != 0);
+            }
             hits.push_back({24, y, 636, row_height, EntryBase + static_cast<int>(i)});
         }
     }
     footer_bar(library_listing.status != LibraryScan::Complete ? library_scan_notice() : notice(),
                library_page, library_pages());
+    if (selecting && library_delete_confirm) {
+        const auto count = std::to_string(library_selected.size());
+        hits.clear();
+        picco_dialog(trf("删除 {count} 本书？", {{"count", count}}), "", "",
+                     tr("将删除 TF 卡中的原书文件。阅读记录和排版设置会保留；把同一本书放回原文件夹并使用原文件名，即可恢复。"),
+                     {LibraryDeleteConfirm, trf("删除 {count} 本", {{"count", count}})}, {LibraryDeleteCancel, tr("取消")});
+    }
     if (async_content) schedule_library_details();
     else if (undecoded)
         deferred = [this] {
@@ -843,6 +902,66 @@ void ReaderApp::Impl::manage_book() {
         inspect_book(detail_path, true);
     }
     overlay();
+}
+
+void ReaderApp::Impl::library_fork_control(int id) {
+    switch (id) {
+    case LibraryFilterNext:
+        library_filter = library_listing.entries.empty() && library_filter != LibraryFilter::All ? LibraryFilter::All :
+            library_filter == LibraryFilter::All ? LibraryFilter::Reading :
+            library_filter == LibraryFilter::Reading ? LibraryFilter::Unread :
+            library_filter == LibraryFilter::Unread ? LibraryFilter::Finished : LibraryFilter::All;
+        library_page = 0;
+        library_listing_dirty = true;
+        scan_library(LibraryScanMode::Navigate);
+        break;
+    case LibrarySelect:
+        library_selecting = !library_selecting;
+        library_selected.clear();
+        library_delete_confirm = false;
+        break;
+    case LibraryDeleteSelected:
+        if (library_selecting && !library_selected.empty()) library_delete_confirm = true;
+        break;
+    case LibraryDeleteCancel:
+        library_delete_confirm = false;
+        break;
+    case LibraryDeleteConfirm:
+        library_delete_confirm = false;
+        defer(tr("正在删除…"), [this] { delete_selected_books(); });
+        return;
+    default: return;
+    }
+    draw_library(); overlay();
+}
+
+void ReaderApp::Impl::delete_selected_books() {
+    if (!bookmark_io_ready()) return;
+    if (library_selected.count(book_path)) {
+        cancel_sync();
+        session.open("", "", writer);
+        document.close(); book_path.clear(); release_author_fonts(); release(chapter); page = {};
+        links.clear(); clear_page_history(); link_return.reset(); confirmed_link_return.reset();
+        sync_return = confirmed_sync_return = false;
+        last_recorded.clear();
+    }
+    abandon_content(); foreground_job.reset(); stop_covers(); clear_prefetch();
+    stop_counting_job();
+    std::size_t deleted = 0, failed = 0;
+    for (const auto& path : library_selected) {
+        BookSnapshot snapshot;
+        if (store.book_snapshot(path, snapshot) != StoreStatus::Ok ||
+            store.manage_book(snapshot, true, "", "") != StoreStatus::Ok) { ++failed; continue; }
+        ++deleted;
+        covers.erase(std::remove_if(covers.begin(), covers.end(), [&](const auto& cover) { return cover.path == path; }), covers.end());
+        if (last_book == path) last_book.clear();
+    }
+    library_selected.clear();
+    library_selecting = false;
+    message = failed ? trf("已删除 {deleted} 本，{failed} 本未删除", {{"deleted", std::to_string(deleted)}, {"failed", std::to_string(failed)}})
+                     : trf("已删除 {count} 本书，阅读记录保留", {{"count", std::to_string(deleted)}});
+    library_listing_dirty = true;
+    scan_library(); draw_library(); overlay();
 }
 
 }

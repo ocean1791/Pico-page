@@ -700,8 +700,11 @@ void ContentJob::run() {
         if (work.reuse_listing)
             work.history = app_detail::load_library_history(store, work.settings);
         else
+        {
             work.listing = app_detail::scan_library_directory(store, request.root, work.settings,
                 request.relative_path, work.resume, stop);
+            filter_library_listing(store, request.root, work.settings.language, work.filter, work.listing, stop);
+        }
         return;
     }
     if (request.kind == Kind::ReadingStatistics) {
@@ -1445,6 +1448,47 @@ void read_library_labels(const FileStore& store, const std::string& root, const 
                              "在读" : recently_opened ? "已打开" : "未读");
 }
 
+void filter_library_listing(const FileStore& store, const std::string& root, i18n::Language language,
+                            LibraryFilter filter, app_detail::LibraryListing& listing,
+                            const std::function<bool()>& stop) {
+    if (filter == LibraryFilter::All) return;
+    const auto state_of = [&](const app_detail::Entry& entry) {
+        const auto percent = store.recalled_position(entry.path, language).second;
+        if (!percent.empty()) {
+            int value = 0;
+            std::size_t digits = 0;
+            while (digits < percent.size() && percent[digits] >= '0' && percent[digits] <= '9')
+                value = value * 10 + (percent[digits++] - '0');
+            if (digits && digits <= 3 && digits < percent.size() && (percent[digits] == '%' || percent[digits] == '.'))
+                return value >= 99 ? LibraryFilter::Finished : LibraryFilter::Reading;
+            return LibraryFilter::Reading;
+        }
+        char record[512] = {};
+        std::size_t length = 0;
+        for (const auto* suffix : {"/progress.json", "/progress.json.bak"}) {
+            if (auto* file = std::fopen((root + "/" + entry.path + ".picopage" + suffix).c_str(), "rb")) {
+                length = std::fread(record, 1, sizeof(record) - 1, file);
+                std::fclose(file);
+                if (length) break;
+            }
+        }
+        if (length && !std::strstr(record, "\"cleared\"")) return LibraryFilter::Reading;
+        return entry.opened_at > 0 ? LibraryFilter::Reading : LibraryFilter::Unread;
+    };
+    auto& entries = listing.entries;
+    std::size_t kept_folders = 0;
+    std::vector<app_detail::Entry> kept;
+    kept.reserve(entries.size());
+    for (auto& entry : entries) {
+        if (stop && stop()) return;
+        if (entry.directory) { kept.push_back(std::move(entry)); ++kept_folders; continue; }
+        if (state_of(entry) == filter) kept.push_back(std::move(entry));
+    }
+    entries = std::move(kept);
+    listing.folder_count = kept_folders;
+    listing.omitted_entry.reset();
+}
+
 std::string cover_failure_payload(const std::string& identity, ContentFailureKind kind) {
     if (identity.size() != 64 || !content_failure_is_permanent(kind)) return {};
     return std::string("NEG3\n") + (kind == ContentFailureKind::NoCover ? "N\n" :
@@ -1835,6 +1879,10 @@ void ContentJob::library_covers() {
             const bool read_header = has_header && reader->read(header.data(), header.size());
             if ((has_header && !read_header) || cache_status == StoreStatus::IoError ||
                 cache_status == StoreStatus::UnsafePath) allow_deferred_covers = false;
+            if (read_header && header == cached.header && request.warm_covers_only) {
+                details.cover.emplace();
+                continue;
+            }
             if (read_header && header == cached.header) {
                 if (reader->size() == header.size() + cached.bytes) {
 #ifdef ESP_PLATFORM
@@ -1908,6 +1956,7 @@ void ContentJob::library_covers() {
             auto& pixels = details.cover.emplace(thumbnail.pixels());
             store.save_cache(cached.name, cached.header, {},
                              {reinterpret_cast<const char*>(pixels.data()), pixels.size()});
+            if (request.warm_covers_only) std::vector<std::uint8_t>().swap(pixels);
             if (std::all_of(pixels.begin(), pixels.end(), [](auto byte) { return byte == 0xff; }))
                 std::vector<std::uint8_t>().swap(pixels);
         } else if (failure_kind == ContentFailureKind::NoCover) {

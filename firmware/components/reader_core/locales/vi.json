@@ -1518,5 +1518,18 @@
   "基于 Pico Page（wulu，GPL-3.0）": "Dựa trên Pico Page (wulu, GPL-3.0)",
   "清理全部缓存？": "Dọn toàn bộ bộ nhớ đệm?",
   "占用": "Đang dùng",
-  "清理缓存会保留书籍、设置和阅读进度。清理后首次开书或查词可能较慢。": "Dọn bộ nhớ đệm vẫn giữ sách, cài đặt và tiến độ đọc. Lần mở sách đầu tiên sau đó có thể chậm hơn."
+  "清理缓存会保留书籍、设置和阅读进度。清理后首次开书或查词可能较慢。": "Dọn bộ nhớ đệm vẫn giữ sách, cài đặt và tiến độ đọc. Lần mở sách đầu tiên sau đó có thể chậm hơn.",
+  "已选 {count} 本": "Đã chọn {count} cuốn",
+  "删除": "Xóa",
+  "选择": "Chọn",
+  "已读完": "Đã đọc xong",
+  "全部": "Tất cả",
+  "没有「{filter}」的书": "Không có sách «{filter}»",
+  "显示全部": "Hiện tất cả",
+  "删除 {count} 本书？": "Xóa {count} cuốn sách?",
+  "删除 {count} 本": "Xóa {count} cuốn",
+  "正在删除…": "Đang xóa…",
+  "已删除 {deleted} 本，{failed} 本未删除": "Đã xóa {deleted} cuốn, {failed} cuốn chưa xóa được",
+  "已删除 {count} 本书，阅读记录保留": "Đã xóa {count} cuốn sách, giữ lịch sử đọc",
+  "将删除 TF 卡中的原书文件。阅读记录和排版设置会保留；把同一本书放回原文件夹并使用原文件名，即可恢复。": "Tệp sách gốc sẽ bị xóa khỏi thẻ TF. Lịch sử đọc và cài đặt dàn trang được giữ lại; chép lại sách vào đúng thư mục với tên cũ là khôi phục được."
 }

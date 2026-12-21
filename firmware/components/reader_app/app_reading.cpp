@@ -648,8 +648,12 @@ bool ReaderApp::Impl::show_page(std::size_t start, bool reverse_page_effect, Pag
     }
     view = View::Reading;
     hits.clear();
+    // Fork: clean the panel when a new chapter starts, so ghosting is cleared at a natural pause instead of
+    // mid-chapter; the page interval still applies inside long chapters.
+    const bool chapter_started = cleaned_chapter_path != book_path || cleaned_chapter_index != chapter_index;
+    cleaned_chapter_path = book_path; cleaned_chapter_index = chapter_index;
     const auto token = session.request_page(
-        anchor, (settings.refresh_preset == "clear" ||
+        anchor, (settings.refresh_preset == "clear" || (chapter_started && body_updates > 0) ||
                  (refresh_interval(settings) > 0 &&
                   body_updates >= static_cast<unsigned>(refresh_interval(settings))))
                     ? RefreshIntent::FullClean

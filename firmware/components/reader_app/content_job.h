@@ -1,5 +1,6 @@
 #pragma once
 #include "pico_page/core.h"
+#include <functional>
 #include "pico_page/document.h"
 #include "pico_page/dictionary_selection.h"
 #include "pico_page/dictionary_text.h"
@@ -37,6 +38,12 @@ struct LibraryItemDetails {
 void read_library_labels(const FileStore& store, const std::string& root, const std::string& path,
                          i18n::Language language, bool status, bool position, bool recently_opened,
                          LibraryItemDetails& item);
+/** Fork: reading-state filter for the library (session only, not saved). */
+enum class LibraryFilter : std::uint8_t { All, Reading, Unread, Finished };
+/** Keeps only books in the given reading state; folders are kept. Reads each book's position cache. */
+void filter_library_listing(const FileStore& store, const std::string& root, i18n::Language language,
+                            LibraryFilter filter, app_detail::LibraryListing& listing,
+                            const std::function<bool()>& stop);
 
 inline constexpr std::size_t kCoverFailureBytes = 71;
 std::string cover_failure_payload(const std::string& identity, ContentFailureKind kind);
@@ -126,6 +133,7 @@ struct LibraryScanWork {
     app_detail::LibraryHistory history;
     std::string resume;
     bool reuse_listing = false;
+    LibraryFilter filter = LibraryFilter::All;
 };
 
 class ContentJob {
@@ -166,6 +174,7 @@ public:
         graphics::Page page;
         std::vector<CoverSource> covers;
         bool return_cached_library_covers_first = false;
+        bool warm_covers_only = false;  // Fork: fill the thumbnail cache on disk; return no pixels.
         i18n::Language library_language = i18n::Language::SimplifiedChinese;
         std::string cache_header;
         std::optional<PageCache> page_cache;

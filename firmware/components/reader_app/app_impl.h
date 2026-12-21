@@ -215,7 +215,8 @@ enum Control {
     ContentsJumpDigit5, ContentsJumpDigit6, ContentsJumpDigit7, ContentsJumpDigit8, ContentsJumpDigit9,
     TimezoneChoiceBase = 58100,
     KeyK1 = 59000, KeyK2, KeyK3, HomeBooks, HomeStyle, ScreenHome, UiSize, ContentsTab, BookmarksTab, LibrarySearch, TypoPrev, TypoNext,
-    CacheClearConfirm, CacheClearCancel
+    CacheClearConfirm, CacheClearCancel, LibraryFilterNext, LibrarySelect, LibraryDeleteSelected,
+    LibraryDeleteConfirm, LibraryDeleteCancel
 };
 static_assert(ContentsBookmarks < EntryBase);
 struct PageEffectChoice {
@@ -597,6 +598,29 @@ struct ReaderApp::Impl final : DisplayBackend {
     LibraryListing library_listing;
     /** Fork: library name filter (accent-insensitive), applied to the current folder listing. */
     std::string library_search;
+    LibraryFilter library_filter = LibraryFilter::All;
+    bool library_selecting = false, library_delete_confirm = false;
+    std::set<std::string> library_selected;
+    const char* library_filter_label() const {
+        switch (library_filter) {
+        case LibraryFilter::Reading: return tr("在读");
+        case LibraryFilter::Unread: return tr("未读");
+        case LibraryFilter::Finished: return tr("已读完");
+        default: return tr("全部");
+        }
+    }
+    void library_fork_control(int id);
+    void selection_mark(int cx, int cy, bool on) {
+        constexpr int radius = 18;
+        for (int dy = -radius; dy <= radius; ++dy)
+            for (int dx = -radius; dx <= radius; ++dx)
+                if (dx * dx + dy * dy <= radius * radius) canvas.pixel(cx + dx, cy + dy, on ? kPiccoSelect : 15);
+        ring(cx, cy, radius, 2, 1);
+        if (!on) return;
+        canvas.line(cx - 8, cy, cx - 2, cy + 7, 1, 3);
+        canvas.line(cx - 2, cy + 7, cx + 9, cy - 7, 1, 3);
+    }
+    void delete_selected_books();
     static std::string fold_search(const std::string& value) {
         static constexpr std::u32string_view from =
             U"àáảãạăằắẳẵặâầấẩẫậèéẻẽẹêềếểễệìíỉĩịòóỏõọôồốổỗộơờớởỡợùúủũụưừứửữựỳýỷỹỵđ"
@@ -627,10 +651,19 @@ struct ReaderApp::Impl final : DisplayBackend {
         time_t modified;
         std::vector<std::uint8_t> pixels;
     };
-    static constexpr std::size_t kCoverSlots = 8;
+    // Fork: enough slots for the home carousel plus a grid page, so returning from a book redraws covers at once.
+    static constexpr std::size_t kCoverSlots = 16;
+    void release_covers_if_tight() {
+#ifdef ESP_PLATFORM
+        constexpr std::size_t keep_covers_min_free_bytes = 2U * 1024 * 1024;
+        if (heap_caps_get_free_size(MALLOC_CAP_SPIRAM) < keep_covers_min_free_bytes) covers.clear();
+#endif
+    }
     std::vector<CoverThumbnail> covers;
     std::unique_ptr<ContentJob> cover_job;
     std::optional<ContentJob::Request> pending_covers;
+    std::set<std::string> covers_warmed;  // Fork: books whose disk thumbnail was prepared in the background.
+    bool schedule_cover_warmup();
     std::vector<ContentJob::CoverSource> visible_requests;
     std::optional<std::string> library_resume_position;
     bool library_browse = false;  // Dashboard home: the grid library was opened from the "Books" tile.
@@ -669,6 +702,7 @@ struct ReaderApp::Impl final : DisplayBackend {
     void invalidate_library_metadata() {
         cancel_covers();
         covers.clear();
+        covers_warmed.clear();
         library_resume_position.reset();
     }
     std::uint64_t cover_generation = 0;
@@ -899,6 +933,8 @@ struct ReaderApp::Impl final : DisplayBackend {
     bool book_scope = true, card_available = true, font_fallback = false, builtin_body = false, weight_unavailable = false,
          reset_overrides = false;
     unsigned body_updates = 0;
+    std::string cleaned_chapter_path;
+    std::size_t cleaned_chapter_index = static_cast<std::size_t>(-1);
     std::string effective_font, effective_weight, last_recorded;
     std::vector<std::string> fonts;
     static constexpr std::size_t fonts_per_screen = 4;
@@ -1408,7 +1444,8 @@ struct ReaderApp::Impl final : DisplayBackend {
     std::uint8_t select_muted() const { return picco() && kPiccoSelect > 7 ? 3 : 15; }
     static constexpr std::uint8_t kPiccoRule = 9;     // dotted separators and bar edges
     static constexpr std::uint8_t kPiccoMark = 7;     // filled bookmark ribbon (user: gray level 5 of 8, never black)
-    static constexpr std::uint8_t kPiccoCard = 11;    // card and dialog edges
+    static constexpr std::uint8_t kPiccoCard = 8;     // card and dialog edges (one even Gray8 step, reads crisp)
+    static constexpr std::uint8_t kPiccoEdge = 1;     // button edges: solid ink, the sharpest line e-ink draws
     /** Fork: Picco sub-pages group consecutive list rows into soft rounded cards, drawn at present time. */
     struct GroupRow { int y, h; View view; };
     std::vector<GroupRow> picco_rows;
@@ -1680,19 +1717,31 @@ struct ReaderApp::Impl final : DisplayBackend {
         }
         center(title, x, top_for_middle(ui, size, y + height / 2), width, size, gray, bold);
     }
-    /** Fork: rounded rectangle, outlined (weight) or filled. */
+    /** Fork: rounded rectangle, outlined (weight) or filled. Corners use exact circle tests so the stroke keeps
+     *  one even width, with no stair-step thickening that reads as a blurred edge on e-ink. */
     void rounded_rect(int x, int y, int w, int h, int r, int weight, std::uint8_t gray, bool filled) {
+        r = std::max(0, std::min({r, w / 2, h / 2}));
+        const int outer = r * r, inner_r = std::max(0, r - weight), inner = inner_r * inner_r;
         for (int row = 0; row < h; ++row) {
-            const int dy = row < r ? r - row : row >= h - r ? row - (h - r - 1) : 0;
-            int inset = 0;
-            if (dy) { while (inset < r && (r - inset) * (r - inset) + dy * dy > r * r) ++inset; }
-            if (filled || row < weight || row >= h - weight) { canvas.fill_rect(x + inset, y + row, w - 2 * inset, 1, gray); continue; }
-            int inner = 0;
-            const int idy = dy ? dy : 0;
-            if (idy) { const int ir = r - weight; while (inner < r && (ir > 0 ? (r - inner) * (r - inner) + idy * idy > ir * ir + 2 * ir : false)) ++inner; }
-            const int edge = std::max(weight, inner - inset + (dy ? 1 : 0));
-            canvas.fill_rect(x + inset, y + row, std::min(edge, w / 2), 1, gray);
-            canvas.fill_rect(x + w - inset - std::min(edge, w / 2), y + row, std::min(edge, w / 2), 1, gray);
+            const bool top = row < r, bottom = row >= h - r;
+            if (!top && !bottom) {
+                if (filled || row < weight || row >= h - weight) canvas.fill_rect(x, y + row, w, 1, gray);
+                else { canvas.fill_rect(x, y + row, weight, 1, gray); canvas.fill_rect(x + w - weight, y + row, weight, 1, gray); }
+                continue;
+            }
+            // Pixel centres measured from the corner circle centre, in half pixels for symmetry.
+            const int cy2 = top ? 2 * (r - row) - 1 : 2 * (row - (h - r)) + 1;
+            for (int col = 0; col < r; ++col) {
+                const int cx2 = 2 * (r - col) - 1;
+                const int d = cx2 * cx2 + cy2 * cy2;
+                if (d > 4 * outer) continue;
+                const bool on = filled || d > 4 * inner || row < weight || row >= h - weight;
+                if (!on) continue;
+                canvas.pixel(x + col, y + row, gray);
+                canvas.pixel(x + w - 1 - col, y + row, gray);
+            }
+            const bool full_row = filled || row < weight || row >= h - weight;
+            if (full_row) canvas.fill_rect(x + r, y + row, w - 2 * r, 1, gray);
         }
     }
     void button(int id, const std::string &title, int x, int y, int w, int h = 88,
@@ -1702,7 +1751,7 @@ struct ReaderApp::Impl final : DisplayBackend {
             constexpr int inset = 6;
             canvas.fill_rect(x, y, w, h, 15);
             const int dw = w - 2 * inset, dh = h - 2 * inset;
-            rounded_rect(x + inset, y + inset, dw, dh, dh / 2, 2, selected ? kPiccoSelect : 4, selected);
+            rounded_rect(x + inset, y + inset, dw, dh, dh / 2, 2, selected ? kPiccoSelect : kPiccoEdge, selected);
             button_label(title, x + inset, y + inset, dw, dh, std::min(size, 27), selected ? select_ink() : 1, bold || selected);
             hits.push_back({x, y, w, h, id});
             return;
@@ -1726,9 +1775,11 @@ struct ReaderApp::Impl final : DisplayBackend {
         if (back) {
             // Round back button: a house when it leads to the library, a caret otherwise. Fork: when the
             // on-screen home button is hidden, a caret back button stays so no screen is a dead end.
-            ring(64, 62, 30, 2);
-            if (to_library && screen_home_visible()) ui_icon(ui_icons::kHome, 64, 62, 1);
-            else ui_icon(dictionary_icons::kPreviousPage, 64, 62, 1, dictionary_icons::kSize);
+            // Picco: smaller ring set lower and further in, clear of the clock above and the bezel.
+            const int cx = picco() ? 72 : 64, cy = picco() ? 66 : 62, radius = picco() ? 26 : 30;
+            ring(cx, cy, radius, 2, picco() ? 3 : 1);
+            if (to_library && screen_home_visible()) ui_icon(ui_icons::kHome, cx, cy, 1);
+            else ui_icon(dictionary_icons::kPreviousPage, cx, cy, 1, dictionary_icons::kSize);
             left = 112;
             hits.push_back({0, 0, left, 104, back});
         }
@@ -1736,7 +1787,7 @@ struct ReaderApp::Impl final : DisplayBackend {
         const int width = text_width(font, title, 34);
         const bool centered = right_edge >= 660 && width <= 684 - 2 * 112;
         const int x = centered ? (684 - width) / 2 : left;
-        text(font, title, x, top_for_middle(font, 34, 62, true), 34, right_edge - x, 1, true);
+        text(font, title, x, top_for_middle(font, 34, picco() ? 66 : 62, true), 34, right_edge - x, 1, true);
     }
     void disabled_button(const std::string &label, int x, int y, int w, int h = 88, int size = 28) {
         button_label(label, x, y, w, h, size, 5);
@@ -1775,17 +1826,14 @@ struct ReaderApp::Impl final : DisplayBackend {
     void footer_bar(const std::string &previous, const std::string &middle, const std::string &next, bool center_hint = false) {
         constexpr int width = 684, height = 96, side_width = 205, next_left = width - side_width, size = 24;
         canvas.fill_rect(0, footer_zone, width, height, 15);
-        const bool previous_plain = previous.empty() || previous == tr("‹ 上一屏");
-        const bool next_plain = next.empty() || next == tr("下一屏 ›");
-        const bool picco_pager = picco() && previous_plain && next_plain && !center_hint;
-        if (picco_pager) canvas.line(36, footer_zone, width - 37, footer_zone, 12, 2);
+        if (picco()) dotted_rule(36, width - 37, footer_zone);
         else canvas.line(0, footer_zone, width - 1, footer_zone, 1, 2);
         const bool library = view == View::Library;
         const int text_top = library || view == View::Statistics
             ? top_for_middle(ui, size, footer_zone + height / 2) : footer_zone + 34;
         // Pager: caret icons for the standard previous/next screen labels, text for anything else.
         const bool previous_caret = previous == tr("‹ 上一屏"), next_caret = next == tr("下一屏 ›");
-        if ((!previous_caret || !next_caret) && !picco_pager)
+        if ((!previous_caret || !next_caret) && !picco())
             for (int x : {side_width, next_left}) canvas.line(x, footer_zone, x, footer_zone + height - 1, 1, 2);
         if (!previous.empty()) {
             if (previous_caret) ui_icon(ui_icons::kCaretUp, 72, footer_zone + height / 2, 1);
