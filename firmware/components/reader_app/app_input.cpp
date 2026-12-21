@@ -652,6 +652,12 @@ void ReaderApp::Impl::fork_control(int id) {
 
 void ReaderApp::Impl::control(int id, PageTurnOrigin turn_origin) {
     if ((id >= KeyK1 && id <= UiSize) || id == LibrarySearch) { fork_control(id); return; }
+    if (id == CacheClearConfirm || id == CacheClearCancel) {
+        if (view != View::StorageSettings) return;
+        storage_confirming = false;
+        if (id == CacheClearConfirm) { begin_storage(true); return; }
+        draw_storage(); overlay(); return;
+    }
     if (id == TypoPrev || id == TypoNext) {
         if (view != View::Typography) return;
         if (id == TypoPrev && typography_page) --typography_page;
@@ -1134,6 +1140,7 @@ void ReaderApp::Impl::control(int id, PageTurnOrigin turn_origin) {
         begin_storage();
         return;
     case ClearCache:
+        if (picco()) { storage_confirming = true; draw_storage(); overlay(); return; }
         begin_storage(true);
         return;
     case InputSettings:

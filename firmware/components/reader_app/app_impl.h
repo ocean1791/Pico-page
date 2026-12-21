@@ -20,6 +20,7 @@
 #include "pico_page/store.h"
 #include "pico_page/update.h"
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cerrno>
 #include <cmath>
@@ -213,7 +214,8 @@ enum Control {
     ContentsJumpDigit0, ContentsJumpDigit1, ContentsJumpDigit2, ContentsJumpDigit3, ContentsJumpDigit4,
     ContentsJumpDigit5, ContentsJumpDigit6, ContentsJumpDigit7, ContentsJumpDigit8, ContentsJumpDigit9,
     TimezoneChoiceBase = 58100,
-    KeyK1 = 59000, KeyK2, KeyK3, HomeBooks, HomeStyle, ScreenHome, UiSize, ContentsTab, BookmarksTab, LibrarySearch, TypoPrev, TypoNext
+    KeyK1 = 59000, KeyK2, KeyK3, HomeBooks, HomeStyle, ScreenHome, UiSize, ContentsTab, BookmarksTab, LibrarySearch, TypoPrev, TypoNext,
+    CacheClearConfirm, CacheClearCancel
 };
 static_assert(ContentsBookmarks < EntryBase);
 struct PageEffectChoice {
@@ -461,6 +463,12 @@ struct ReaderApp::Impl final : DisplayBackend {
             button(PowerCancel, tr("取消"), 24, 1080, 636, 96);
         } else {
             const bool restart = power_selected == PowerAction::Restart;
+            if (picco()) {
+                hits.clear();
+                picco_dialog(tr("本地保存未完成"), "", "", message + "\n" + tr("继续可能丢失最后一段阅读进度。"),
+                             {PowerForce, restart ? tr("仍然重启") : tr("仍然关机")}, {PowerCancel, tr("返回")}, false);
+                return;
+            }
             text(tr("本地保存未完成"), 36, 184, 32, 612, 1, true);
             wrapped(message, 36, 276, 612, 24);
             wrapped(tr("继续可能丢失最后一段阅读进度。"), 36, 456, 612, 24);
@@ -766,7 +774,7 @@ struct ReaderApp::Impl final : DisplayBackend {
                 const bool inside = cut < 0 || x < -cut || x >= cut;
                 const bool edge = y < 3 || x < -half + 3 || x >= half - 3 ||
                                   (cut >= 0 && ((x >= -cut - 3 && x < -cut) || (x >= cut && x < cut + 3)));
-                if (inside && (filled || edge)) canvas.pixel(cx + x, top + y, 1);
+                if (inside && (filled || edge)) canvas.pixel(cx + x, top + y, filled && picco() ? kPiccoMark : 1);
             }
         }
     }
@@ -1399,6 +1407,92 @@ struct ReaderApp::Impl final : DisplayBackend {
     std::uint8_t select_ink() const { return picco() && kPiccoSelect > 7 ? 1 : 15; }
     std::uint8_t select_muted() const { return picco() && kPiccoSelect > 7 ? 3 : 15; }
     static constexpr std::uint8_t kPiccoRule = 9;     // dotted separators and bar edges
+    static constexpr std::uint8_t kPiccoMark = 7;     // filled bookmark ribbon (user: gray level 5 of 8, never black)
+    static constexpr std::uint8_t kPiccoCard = 11;    // card and dialog edges
+    /** Fork: Picco sub-pages group consecutive list rows into soft rounded cards, drawn at present time. */
+    struct GroupRow { int y, h; View view; };
+    std::vector<GroupRow> picco_rows;
+    View header_view = View::Library;
+    void group_row(int y, int h) {
+        if (!picco()) return;
+        for (const auto& row : picco_rows) if (row.y == y && row.h == h && row.view == view) return;
+        picco_rows.push_back({y, h, view});
+    }
+    void draw_row_groups() {
+        if (!picco() || picco_rows.empty() || header_view != view) return;
+        std::vector<GroupRow> rows;
+        for (const auto& row : picco_rows) if (row.view == view) rows.push_back(row);
+        std::sort(rows.begin(), rows.end(), [](const GroupRow& a, const GroupRow& b) { return a.y < b.y; });
+        for (std::size_t first = 0; first < rows.size();) {
+            std::size_t last = first;
+            while (last + 1 < rows.size() && rows[last + 1].y - (rows[last].y + rows[last].h) <= 24) ++last;
+            const int top = rows[first].y + std::min(10, rows[first].h / 8);
+            const int bottom = rows[last].y + rows[last].h - 1;
+            canvas.fill_rect(20, bottom - 4, 644, 5, 15);  // the card edge replaces the last row's rule
+            rounded_rect(16, top, 652, bottom - 2 - top, 20, 2, kPiccoCard, false);
+            first = last + 1;
+        }
+    }
+    /** Fork: fade what is behind a Picco dialog (black becomes light gray). */
+    void fade_canvas() {
+        static const auto table = [] {
+            std::array<std::uint8_t, 256> values{};
+            const auto light = [](int p) { return 15 - (15 - p) / 3; };
+            for (int i = 0; i < 256; ++i) values[i] = static_cast<std::uint8_t>(light(i >> 4) << 4 | light(i & 15));
+            return values;
+        }();
+        auto* data = canvas.data();
+        const std::size_t count = static_cast<std::size_t>(canvas.stride()) * canvas.height();
+        for (std::size_t i = 0; i < count; ++i) data[i] = table[data[i]];
+    }
+    struct DialogAction { int id = 0; std::string label; };
+    /** Fork: Picco dialog. Centered rounded card: icon in a ring, centered title and text, a light gray pill for
+     *  the action and a plain text button to cancel. Returns the card top. */
+    int picco_dialog(const std::string& title, const std::string& object, const std::string& path,
+                     const std::string& body, const DialogAction& action, const DialogAction& cancel,
+                     bool fade = true, const std::string& note_text = {}) {
+        draw_row_groups();
+        picco_rows.clear();
+        constexpr int card_x = 48, card_w = 588, pad = 40, inner_x = card_x + pad, inner_w = card_w - 2 * pad;
+        constexpr int pill_h = 84, text_button_h = 76;
+        auto& object_font = library_text_font();
+        const int title_h = title_lines(title, inner_x, 0, inner_w, 30, true, 3, 1, false, true);
+        const int object_h = object.empty() ? 0 : title_lines(object_font, object, inner_x, 0, inner_w, 26, true, 2, 1, false, true);
+        const int path_h = path.empty() ? 0 : title_lines(object_font, path, inner_x, 0, inner_w, 20, false, 2, 3, false, true);
+        const int body_h = body.empty() ? 0 : title_lines(body, inner_x, 0, inner_w, 23, false, 6, 3, false, true);
+        const int note_h = note_text.empty() ? 0 : title_lines(note_text, inner_x, 0, inner_w, 20, false, 2, 5, false, true);
+        int height = 36 + 64 + 24 + title_h;
+        if (object_h) height += 20 + object_h;
+        if (path_h) height += 8 + path_h;
+        if (body_h) height += 18 + body_h;
+        if (note_h) height += 12 + note_h;
+        height += 36 + pill_h + (cancel.id ? 8 + text_button_h : 0) + 20;
+        const int top = std::max(120, (1216 - height) / 2);
+        if (fade) fade_canvas(); else canvas.clear();
+        canvas.fill_rect(card_x, top, card_w, height, 15);
+        // Clean white corners outside the rounded edge on a faded background.
+        rounded_rect(card_x, top, card_w, height, 28, 2, kPiccoCard, false);
+        int y = top + 36;
+        ring(card_x + card_w / 2, y + 32, 32, 2, 3);
+        center("!", card_x + card_w / 2 - 20, top_for_middle(ui, 30, y + 32, true), 40, 30, 3, true);
+        y += 64 + 24;
+        title_lines(title, inner_x, y, inner_w, 30, true, 3, 1, true, true);
+        y += title_h;
+        if (object_h) { y += 20; title_lines(object_font, object, inner_x, y, inner_w, 26, true, 2, 1, true, true); y += object_h; }
+        if (path_h) { y += 8; title_lines(object_font, path, inner_x, y, inner_w, 20, false, 2, 3, true, true); y += path_h; }
+        if (body_h) { y += 18; title_lines(body, inner_x, y, inner_w, 23, false, 6, 3, true, true); y += body_h; }
+        if (note_h) { y += 12; title_lines(note_text, inner_x, y, inner_w, 20, false, 2, 5, true, true); y += note_h; }
+        y += 36;
+        rounded_rect(inner_x, y, inner_w, pill_h, pill_h / 2, 2, kPiccoSelect, true);
+        button_label(action.label, inner_x, y, inner_w, pill_h, 27, select_ink(), true);
+        hits.push_back({inner_x, y, inner_w, pill_h, action.id});
+        y += pill_h + 8;
+        if (cancel.id) {
+            button_label(cancel.label, inner_x, y, inner_w, text_button_h, 26, 1);
+            hits.push_back({inner_x, y, inner_w, text_button_h, cancel.id});
+        }
+        return top;
+    }
     std::size_t typography_page = 0;
     /** Picco list row with round −/+ buttons around the value. */
     void stepper_row(int y, int height, const std::string& label, const std::string& value,
@@ -1415,6 +1509,7 @@ struct ReaderApp::Impl final : DisplayBackend {
         if (can_less) hits.push_back({less_x - 44, y, 88, height, less_id});
         if (can_more) hits.push_back({more_x - 44, y, 88, height, more_id});
         dotted_rule(36, 647, y + height - 2);
+        group_row(y, height);
     }
     void pill_switch(int right, int cy, bool on) {
         constexpr int w = 92, h = 40;
@@ -1463,6 +1558,7 @@ struct ReaderApp::Impl final : DisplayBackend {
             }
             if (bottom_rule) dotted_rule(36, 647, y + height - 2);
             if (id && !disabled) hits.push_back({24, y, 636, height, id});
+            group_row(y, height);
             return;
         }
         const auto shown = !id || !opens || disabled ? value : value.empty() ? "›" : value + " ›";
@@ -1602,9 +1698,12 @@ struct ReaderApp::Impl final : DisplayBackend {
     void button(int id, const std::string &title, int x, int y, int w, int h = 88,
                 bool selected = false, int size = 28, bool bold = false) {
         if (picco()) {
+            // Drawn 6 px inside the touch area so neighbouring buttons keep a clear gap.
+            constexpr int inset = 6;
             canvas.fill_rect(x, y, w, h, 15);
-            rounded_rect(x, y, w, h, std::min(h / 2, 16), 2, selected ? kPiccoSelect : 1, selected);
-            button_label(title, x, y, w, h, size, selected ? select_ink() : 1, bold);
+            const int dw = w - 2 * inset, dh = h - 2 * inset;
+            rounded_rect(x + inset, y + inset, dw, dh, dh / 2, 2, selected ? kPiccoSelect : 4, selected);
+            button_label(title, x + inset, y + inset, dw, dh, std::min(size, 27), selected ? select_ink() : 1, bold || selected);
             hits.push_back({x, y, w, h, id});
             return;
         }
@@ -1618,6 +1717,8 @@ struct ReaderApp::Impl final : DisplayBackend {
     void header(const std::string &title, int back = Back, const std::string &parent = {}, int right_edge = 660,
                 graphics::Font* title_font = nullptr, graphics::Font* parent_font = nullptr, bool wrap_parent = false) {
         canvas.fill_rect(0, 0, 684, 104, 15);
+        picco_rows.clear();
+        header_view = view;
         status_strip();
         (void)parent_font; (void)wrap_parent;
         int left = 28;
@@ -1641,6 +1742,7 @@ struct ReaderApp::Impl final : DisplayBackend {
         button_label(label, x, y, w, h, size, 5);
     }
     void danger_button(int id, const std::string &label, int x, int y, int w, int h = 96) {
+        if (picco()) { button(id, label, x, y, w, h); return; }
         outline(x, y, w, h);
         button_label(label, x, y, w, h, 28, 1);
         hits.push_back({x, y, w, h, id});
@@ -1870,6 +1972,7 @@ struct ReaderApp::Impl final : DisplayBackend {
                          FramePurpose::ManualRefresh, RefreshIntent::FullClean});
     }
     void overlay(bool full = false) {
+        draw_row_groups();
         display.present({{"ui", 0, 0, ++ui_sequence},
                          {},
                          FramePurpose::Overlay,
@@ -2745,6 +2848,7 @@ struct ReaderApp::Impl final : DisplayBackend {
             } else center(state, 540, y + 20, 108, 24);
         }
         hits.push_back({24, y, 636, 116, id});
+        group_row(y, 116);
     }
     void file_choice(int id, const std::string &name, const std::string &description, int y, bool selected,
                      const char *state = nullptr) {
@@ -2855,6 +2959,13 @@ struct ReaderApp::Impl final : DisplayBackend {
         hits.clear();
         if (has_book() && !refresh_from_settings) header(document.metadata().title, 0, "", 660, &body);
         else header(tr("阅读"), 0);
+        if (picco()) {
+            picco_dialog(tr("改用快速刷新？"), "", "", tr("快速模式可能减少灰阶或更易留下残影。可随时按 K2 全刷当前画面。"),
+                         {RefreshAccept, tr("改用快速")},
+                         {Back, trf("保持{mode}", {{"mode", refresh_name(edit_snapshot.config.settings)}})},
+                         true, tr("确认前保留当前刷新模式。"));
+            return;
+        }
         canvas.fill_rect(0, 752, 684, 464, 15);
         canvas.line(0, 752, 683, 752, 1, 3);
         text(tr("改用快速刷新？"), 36, 788, 32, 612, 1, true);
@@ -3205,6 +3316,15 @@ struct ReaderApp::Impl final : DisplayBackend {
     }
     int update_sheet(int top, const std::string& title) {
         hits.clear();
+        if (picco()) {
+            fade_canvas();
+            canvas.fill_rect(0, top, 684, 1216 - top, 15);
+            rounded_rect(0, top, 684, 1216 - top + 40, 28, 2, kPiccoCard, false);
+            ring(60, top + 60, 24, 2, 3);
+            center("!", 40, top_for_middle(ui, 26, top + 60, true), 40, 26, 3, true);
+            text(title, 100, top + 42, 30, 548, 1, true);
+            return top + 112;
+        }
         canvas.fill_rect(0, top, 684, 1216 - top, 15);
         canvas.line(0, top, 683, top, 1, 3);
         canvas.fill_rect(36, top + 36, 48, 48, 1);
@@ -3521,6 +3641,8 @@ struct ReaderApp::Impl final : DisplayBackend {
     StorageUsage storage_usage;
     void begin_storage(bool clear_cache = false);
     void draw_storage();
+    void draw_storage_picco();
+    bool storage_confirming = false;
     const char* key_action_name(const std::string& action) const {
         return action == "prev_page" ? tr("上一页") : action == "next_page" ? tr("下一页") : action == "refresh" ? tr("全刷")
              : action == "home" ? tr("回到书库") : action == "back" ? tr("返回") : tr("停用");
@@ -3648,10 +3770,16 @@ struct ReaderApp::Impl final : DisplayBackend {
         }
         delete_original = remove;
         view = View::BookManagement;
-        confirm_page(tr("书籍管理"), remove ? tr("删除这本书？") : tr("清除本地进度？"),
-                     detail_metadata.title.empty() ? basename(detail_path) : detail_metadata.title, detail_path,
-                     remove ? tr("将删除 TF 卡中的原书文件。阅读记录和排版设置会保留；把同一本书放回原文件夹并使用原文件名，即可恢复。服务器上的记录不受影响。")
-                            : tr("将清除本书在本机的阅读位置及其备份，下次打开从头开始。原书和排版设置会保留。服务器上的记录不受影响。"));
+        const auto object = detail_metadata.title.empty() ? basename(detail_path) : detail_metadata.title;
+        const auto consequence = remove ? tr("将删除 TF 卡中的原书文件。阅读记录和排版设置会保留；把同一本书放回原文件夹并使用原文件名，即可恢复。服务器上的记录不受影响。")
+                                        : tr("将清除本书在本机的阅读位置及其备份，下次打开从头开始。原书和排版设置会保留。服务器上的记录不受影响。");
+        if (picco()) {
+            hits.clear();
+            picco_dialog(remove ? tr("删除这本书？") : tr("清除本地进度？"), object, detail_path, consequence,
+                         {ManageConfirm, remove ? tr("删除原书") : tr("清除进度")}, {Back, tr("取消")});
+            return;
+        }
+        confirm_page(tr("书籍管理"), remove ? tr("删除这本书？") : tr("清除本地进度？"), object, detail_path, consequence);
         button(Back, tr("取消"), 24, 1080, 306, 96, true);
         danger_button(ManageConfirm, remove ? tr("删除原书") : tr("清除进度"), 354, 1080, 306);
     }
@@ -3686,8 +3814,10 @@ struct ReaderApp::Impl final : DisplayBackend {
             text(subtitle, 36, y + height / 2 + 6, 24, title_width, 3);
         }
         text(shown, 648 - value_width, top_for_middle(ui, 24, y + height / 2), 24, value_width, 3);
-        canvas.line(36, y + height - 1, 647, y + height - 1, 12, 2);
+        if (picco()) dotted_rule(36, 647, y + height - 2);
+        else canvas.line(36, y + height - 1, 647, y + height - 1, 12, 2);
         hits.push_back({24, y, 636, height, id});
+        group_row(y, height);
     }
     void draw_import();
     int upload_summary(int y, int title_size) {
@@ -3709,7 +3839,10 @@ struct ReaderApp::Impl final : DisplayBackend {
         view = View::UsbTransfer;
         hits.clear();
         canvas.clear();
-        if (usb_confirm) {
+        if (usb_confirm && picco()) {
+            picco_dialog(tr("退出 USB 传输？"), "", "", tr("请先在电脑上安全弹出设备。确认后设备会重启，并回到书库。"),
+                         {UsbExitConfirm, tr("退出并重启")}, {UsbCancel, tr("取消")}, false);
+        } else if (usb_confirm) {
             confirm_page(tr("USB 文件传输中"), tr("退出 USB 传输？"), "", "",
                          tr("请先在电脑上安全弹出设备。确认后设备会重启，并回到书库。"));
             button(UsbCancel, tr("取消"), 24, 1080, 306, 96);

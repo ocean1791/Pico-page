@@ -759,6 +759,7 @@ void ReaderApp::Impl::redraw_detail_statistics_row() {
         return hit.id == StatisticsOpenBook;
     }), hits.end());
     draw_detail_statistics_row();
+    draw_row_groups();
     display.present({{"ui", 0, 0, ++ui_sequence}, {}, FramePurpose::Overlay,
                      RefreshIntent::Content, region});
 }
@@ -781,7 +782,8 @@ void ReaderApp::Impl::draw_details() {
     while (size > 22 && wrapped(font, title, 0, 0, title_width, size, false) > 160) size -= 2;
     title_lines(font, title, title_x, 140, title_width, size, true, 4);
     text(detail_metadata.author.empty() ? ui : font, detail_metadata.author.empty() ? tr("作者未知") : detail_metadata.author, 36, 324, 24, 612, 3);
-    canvas.line(24, 378, 660, 378, 1, 2);
+    if (picco()) dotted_rule(24, 660, 378);
+    else canvas.line(24, 378, 660, 378, 1, 2);
     const auto info_row = [&](const char* label, const std::string& value, graphics::Font& value_font, int middle) {
         constexpr int label_left = 36, value_left = 186, content_right = 648, size = 24;
         text(label, label_left, top_for_middle(ui, size, middle), size, value_left - label_left - 20, 3);
@@ -797,7 +799,7 @@ void ReaderApp::Impl::draw_details() {
     info_row(tr("原书占用"), detail_size ? file_size(*detail_size) : tr("未知"), ui, 570);
     if (detail_error.empty()) button(DetailOpen, detail_progress.record ? tr("继续阅读") : tr("打开书籍"), 36, 630, 612, 96, true);
     else wrapped(trf("无法打开：{reason}。", {{"reason", reason(detail_error, tr("无法解析文件内容"))}}), 36, 620, 612, 24);
-    canvas.line(0, 756, 683, 756, 1, 3);
+    if (!picco()) canvas.line(0, 756, 683, 756, 1, 3);
     if (detail_error.empty()) draw_detail_statistics_row();
     if (detail_error.empty()) button(DetailReset, tr("清除本地阅读进度"), 36, 884, 612, 96);
     button(DetailDelete, tr("删除原书文件"), 36, 996, 612, 96);

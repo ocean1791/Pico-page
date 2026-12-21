@@ -415,6 +415,37 @@ void ReaderApp::Impl::draw_reading_settings() {
     view = View::Refresh;
     hits.clear(); canvas.clear(); header(tr("阅读"), Back, tr("设置"));
     const auto &values = edit_snapshot.config.settings;
+    if (picco()) {
+        text(tr("阅读默认值 · 单本书的调整不受影响"), 36, 124, 22, 612, 3);
+        text(tr("排版"), 36, 180, 20, 612, 3);
+        if (has_book()) value_row(Typography, tr("默认排版"), typography_summary(values), "", 212, 104);
+        else value_row(0, tr("默认排版"), typography_summary(values), tr("打开书后可调整"), 212, 104);
+        text(tr("刷新"), 36, 352, 20, 612, 3);
+        const std::array<std::pair<const char*, const char*>, 3> modes{{
+            {tr("清晰"), tr("每页执行全刷，减少残影")}, {tr("均衡"), tr("灰阶更新，定期全刷")}, {tr("快速"), tr("优先响应速度，可能更易留痕")}}};
+        const std::array<const char*, 3> presets{{"clear", "balanced", "fast"}};
+        constexpr int radio_height = 96;
+        int y = 384;
+        for (int i = 0; i < 3; ++i) {
+            const bool selected = values.refresh_preset == presets[i];
+            text(modes[i].first, 36, y + 14, 26, 520, 1, selected);
+            text(modes[i].second, 36, y + 54, 20, 520, 3);
+            ring(620, y + radio_height / 2, 16, 2, selected ? 3 : 8);
+            if (selected) for (int dy = -8; dy <= 8; ++dy) for (int dx = -8; dx <= 8; ++dx)
+                if (dx * dx + dy * dy <= 64) canvas.pixel(620 + dx, y + radio_height / 2 + dy, 3);
+            dotted_rule(36, 647, y + radio_height - 2);
+            hits.push_back({24, y, 636, radio_height, RefreshClear + i});
+            group_row(y, radio_height);
+            y += radio_height;
+        }
+        if (values.refresh_preset == "clear") value_row(0, tr("自动全刷间隔"), "", tr("每页"), y, 88);
+        else value_row(RefreshInterval, tr("自动全刷间隔"), "", refresh_interval_label(values), y, 88);
+        y += 88;
+        for (const auto& option : page_effect_choices)
+            if (option.effect == page_effect) value_row(PageEffects, tr("翻页效果"), "", tr(option.title), y, 88);
+        button(FullRefresh, tr("立即全刷"), 24, 1088, 636, 96);
+        return;
+    }
     text(tr("阅读默认值 · 单本书的调整不受影响"), 36, 118, 24, 612, 5);
     text(tr("排版"), 36, 192, 24, 612, 5);
     canvas.line(36, 234, 647, 234, 12, 2);
@@ -482,6 +513,7 @@ void ReaderApp::Impl::draw_settings() {
             ui_icon(ui_icons::kCaretRight, 628, y + height / 2, 1);
             dotted_rule(100, 647, y + height - 2);
             hits.push_back({24, y, 636, height, id});
+            group_row(y, height);
             y += height;
             return;
         }
@@ -711,6 +743,7 @@ void ReaderApp::Impl::begin_storage(bool clear_cache) {
         invalidate_library_metadata(); clear_library_labels(); dictionary_session.reset();
         custom_prepare_finished = false; custom_prepare_attempts = 0; custom_sleep_image.reset();
     }
+    storage_confirming = false;
     storage_usage = {};
     storage_usage.roots = settings.library_roots;
     message.clear();
@@ -727,6 +760,10 @@ void ReaderApp::Impl::draw_storage() {
     hits.clear(); canvas.clear(); header(tr("存储"), Back, tr("设置"));
     const auto& roots = storage_usage.roots;
     const auto size = [this](const std::optional<std::uint64_t> &bytes) { return bytes ? file_size(*bytes) : std::string(tr("未知")); };
+    if (picco()) {
+        draw_storage_picco();
+        return;
+    }
     text(tr("TF 卡"), 36, 128, 22, 612, 3);
     value_row(0, tr("书籍原文件"), "", size(storage_usage.books), 164, 70);
     value_row(0, tr("缓存（可重建）"), "", size(storage_usage.cache), 234, 70);
@@ -743,6 +780,48 @@ void ReaderApp::Impl::draw_storage() {
     int note_top = std::min(950, 1064 - notes_height);
     for (const auto& value : notes) note_top += std::max(38, wrapped(value, 36, note_top, 612, 24));
     button(ClearCache, tr("清理全部缓存"), 24, 1080, 636, 96);
+}
+
+void ReaderApp::Impl::draw_storage_picco() {
+    const auto& roots = storage_usage.roots;
+    const auto size = [this](const std::optional<std::uint64_t> &bytes) { return bytes ? file_size(*bytes) : std::string(tr("未知")); };
+    constexpr int card_top = 128, card_height = 180;
+    rounded_rect(16, card_top, 652, card_height, 20, 2, kPiccoCard, false);
+    text(tr("TF 卡"), 48, card_top + 24, 20, 300, 3);
+    text(size(storage_usage.available), 48, card_top + 56, 40, 400, 1, true);
+    text(tr("可用空间"), 48, card_top + 108, 20, 300, 3);
+    std::uint64_t total = 0, free = 0;
+    if (store.card_space(total, free) && total > 0) {
+        const auto total_label = file_size(total);
+        text(total_label, 636 - text_width(total_label, 20), card_top + 24, 20, 260, 3);
+        constexpr int bar_x = 48, bar_w = 588, bar_y = card_top + 144, bar_h = 14;
+        rounded_rect(bar_x, bar_y, bar_w, bar_h, bar_h / 2, 2, kPiccoCard, false);
+        const auto used = total > free ? total - free : 0;
+        const int used_w = static_cast<int>(static_cast<double>(used) / static_cast<double>(total) * bar_w);
+        if (used_w >= bar_h) rounded_rect(bar_x, bar_y, used_w, bar_h, bar_h / 2, 2, kPiccoSelect, true);
+    }
+    constexpr int row = 72;
+    int y = 336;
+    text(tr("占用"), 36, y, 20, 612, 3);
+    y += 32;
+    value_row(0, tr("书籍原文件"), "", size(storage_usage.books), y, row); y += row;
+    value_row(0, tr("缓存（可重建）"), "", size(storage_usage.cache), y, row); y += row;
+    y += 28;
+    text(tr("文件位置"), 36, y, 20, 612, 3);
+    y += 32;
+    value_row(0, tr("书籍与文章"), "", roots.size() == 1 ? roots.front() + "/" : tr("多个目录（见设置文件）"), y, row); y += row;
+    value_row(0, tr("自行添加的字体"), "", "Fonts/", y, row); y += row;
+    value_row(0, tr("设备设置"), "", "PicoPage/settings.toml", y, row); y += row;
+    value_row(0, tr("阅读进度"), "", tr("原书旁的 .picopage/"), y, row); y += row;
+    y += 20;
+    const std::string notes = notice().empty() ? tr("清理缓存会保留书籍、设置和阅读进度。清理后首次开书或查词可能较慢。") : message;
+    title_lines(notes, 36, y, 612, 21, false, 3, 3);
+    button(ClearCache, tr("清理全部缓存"), 24, 1088, 636, 96);
+    if (storage_confirming) {
+        hits.clear();
+        picco_dialog(tr("清理全部缓存？"), "", "", tr("清理缓存会保留书籍、设置和阅读进度。清理后首次开书或查词可能较慢。"),
+                     {CacheClearConfirm, tr("清理全部缓存")}, {CacheClearCancel, tr("取消")});
+    }
 }
 
 }

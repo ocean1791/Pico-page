@@ -80,6 +80,16 @@ void ReaderApp::Impl::draw_power(const std::string& preview_notice) {
     const int style_actions[] = {SleepCover, SleepReading, SleepSimple, SleepCustom};
     const char* style_values[] = {"cover", "reading", "simple", "custom"};
     const char* style_labels[] = {tr("书籍封面"), tr("保留正文"), tr("简洁屏保"), tr("自定义图片")};
+    if (picco()) {
+        // Picco: four rounded chips with a clear gap; the selected one is light gray with black ink.
+        for (int i = 0; i < 4; ++i) {
+            const int x = 24 + (i % 2) * 318, y = 184 + (i / 2) * 100;
+            const bool selected = draft.sleep_screen == style_values[i];
+            rounded_rect(x + 6, y + 6, 306, 84, 42, 2, selected ? kPiccoSelect : 9, selected);
+            button_label(style_labels[i], x + 6, y + 6, 306, 84, 25, 1, selected);
+            hits.push_back({x, y, 318, 100, style_actions[i]});
+        }
+    } else
     for (int i = 0; i < 4; ++i) {
         const int x = 36 + (i % 2) * 306, y = 192 + (i / 2) * 92;
         const bool selected = draft.sleep_screen == style_values[i];
@@ -87,9 +97,11 @@ void ReaderApp::Impl::draw_power(const std::string& preview_notice) {
         center(style_labels[i], x, y + 29, 306, 28, selected ? 15 : 1, selected);
         hits.push_back({x, y, 306, 92, style_actions[i]});
     }
-    outline(36, 192, 612, 184);
-    canvas.fill_rect(342, 192, 2, 184, 1);
-    canvas.fill_rect(36, 284, 612, 2, 1);
+    if (!picco()) {
+        outline(36, 192, 612, 184);
+        canvas.fill_rect(342, 192, 2, 184, 1);
+        canvas.fill_rect(36, 284, 612, 2, 1);
+    }
     if (draft.sleep_screen == "custom") {
         button(SleepChoose, tr("选择图片 / 轮播"), 36, 408, 296, 88, false, 26);
         button(SleepPreview, tr("预览"), 352, 408, 296, 88, false, 26);

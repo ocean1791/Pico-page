@@ -1515,5 +1515,8 @@
   "只搜索当前书库文件夹。": "Chỉ tìm trong thư mục đang mở.",
   "换行": "Xuống dòng",
   "没有书签": "Không có dấu trang",
-  "基于 Pico Page（wulu，GPL-3.0）": "Dựa trên Pico Page (wulu, GPL-3.0)"
+  "基于 Pico Page（wulu，GPL-3.0）": "Dựa trên Pico Page (wulu, GPL-3.0)",
+  "清理全部缓存？": "Dọn toàn bộ bộ nhớ đệm?",
+  "占用": "Đang dùng",
+  "清理缓存会保留书籍、设置和阅读进度。清理后首次开书或查词可能较慢。": "Dọn bộ nhớ đệm vẫn giữ sách, cài đặt và tiến độ đọc. Lần mở sách đầu tiên sau đó có thể chậm hơn."
 }

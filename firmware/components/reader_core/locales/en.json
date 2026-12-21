@@ -1515,5 +1515,8 @@
   "只搜索当前书库文件夹。": "Searches the current folder only.",
   "换行": "Line breaks",
   "没有书签": "No bookmarks",
-  "基于 Pico Page（wulu，GPL-3.0）": "Based on Pico Page (wulu, GPL-3.0)"
+  "基于 Pico Page（wulu，GPL-3.0）": "Based on Pico Page (wulu, GPL-3.0)",
+  "清理全部缓存？": "Clear all cache?",
+  "占用": "In use",
+  "清理缓存会保留书籍、设置和阅读进度。清理后首次开书或查词可能较慢。": "Clearing the cache keeps books, settings and reading progress. The first book opened afterwards may load more slowly."
 }

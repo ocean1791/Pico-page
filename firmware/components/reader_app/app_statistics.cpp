@@ -583,6 +583,13 @@ void ReaderApp::Impl::draw_statistics() {
     case StatisticsPage::ClearBook:
     case StatisticsPage::ClearAll: {
         const bool all = statistics_page == StatisticsPage::ClearAll;
+        if (picco()) {
+            hits.clear();
+            picco_dialog(all ? tr("清除全部阅读统计？") : tr("清除本书阅读统计？"), all ? "" : statistics_book_title,
+                         all ? "" : statistics_book_path, tr("清除后无法恢复。原书、阅读进度和书签将保留。"),
+                         {StatisticsConfirm, all ? tr("清除全部统计") : tr("清除本书统计")}, {Back, tr("取消")}, false);
+            break;
+        }
         text(all ? tr("清除全部阅读统计？") :
                    tr("清除本书阅读统计？"), 36, 160, 32, 612, 1, true);
         int y = 244;
