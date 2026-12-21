@@ -1476,8 +1476,7 @@ void ReaderApp::Impl::go_back() {
     if (view == View::Reading) { go_home(); return; }
     if (view == View::Library) {
         if (!folder.empty() || (library_browse && settings.library_home == "dashboard")) { go_home(); return; }
-        force_refresh();
-        return;
+        return;  // Already at the top: back does nothing (no 1.5 s full refresh).
     }
     if (view == View::Statistics) { statistics_control(Back); return; }
     if (view == View::Dictionary || view == View::DictionarySettings) { dictionary_control(Back); return; }
