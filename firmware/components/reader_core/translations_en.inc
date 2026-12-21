@@ -528,6 +528,7 @@
     {"在统计设置里可调整计时阈值，或关闭采集并保留历史。清除统计需要确认。备份时请保留 PicoPage/data/ 和原书旁的 .picopage/ 目录。", "In Statistics settings, adjust the time limits or pause collection and keep your history. Clearing records requires confirmation. When backing up, keep PicoPage/data/ and the .picopage/ directory beside each book."},
     {"在读", "Reading"},
     {"均衡", "Balanced"},
+    {"基于 Pico Page（wulu，GPL-3.0）", "Based on Pico Page (wulu, GPL-3.0)"},
     {"基里蒂马蒂岛", "Kiritimati"},
     {"墨西哥城", "Mexico City"},
     {"复制词典目录到 TF 卡 Dictionaries/", "Copy dictionary folders to Dictionaries/ on the microSD card"},

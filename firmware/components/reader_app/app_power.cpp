@@ -131,7 +131,7 @@ void ReaderApp::Impl::draw_sleep(const std::string &sync_state) {
         text(tr("已休眠"), 72, 440, 40, 540, 1, true);
         text(resume_hint, 72, 512, 26, 540);
         canvas.line(72, 594, 612, 594, 1, 2);
-        cover_title(show_book ? document.metadata().title : "Pico Page", 72, 626, 540, 140, 32);
+        cover_title(show_book ? document.metadata().title : kProductName, 72, 626, 540, 140, 32);
         if (show_book) {
             const auto chapter = chapter_label();
             const auto suffix = " · " + position;
@@ -175,7 +175,7 @@ void ReaderApp::Impl::draw_sleep(const std::string &sync_state) {
         }
         if (!covered) {
             if (cover_mode) outline(56, 56, 572, 928, 3);
-            cover_title(show_book ? document.metadata().title : "Pico Page", 112, 286, 460, 384, 76);
+            cover_title(show_book ? document.metadata().title : kProductName, 112, 286, 460, 384, 76);
             canvas.fill_rect(112, 724, 96, 4, 1);
             text(show_book ? document.metadata().author : tr("个人阅读"), 112, 780, 28, 460);
         }

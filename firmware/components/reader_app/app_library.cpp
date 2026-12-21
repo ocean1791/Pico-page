@@ -637,8 +637,8 @@ void ReaderApp::Impl::draw_home(bool decode) {
     constexpr int menu_top = 736, tile_h = 210;
     for (int i = 0; i < 4; ++i) {
         const int x = (i % 2) * 342, y = menu_top + (i / 2) * tile_h;
-        ui_icon(tiles[i].icon, x + 96, y + tile_h / 2, 1);
-        text(tr(tiles[i].label), x + 140, top_for_middle(ui, 30, y + tile_h / 2), 30, 190, 1);
+        ui_icon(tiles[i].icon, x + 72, y + tile_h / 2, 1);
+        text(tr(tiles[i].label), x + 112, top_for_middle(ui, 30, y + tile_h / 2), 30, 224, 1);
         hits.push_back({x, y, 342, tile_h, tiles[i].id});
     }
     if (async_content) schedule_library_details();

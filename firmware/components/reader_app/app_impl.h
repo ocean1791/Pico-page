@@ -50,6 +50,9 @@ inline constexpr int fullscreen_margin_y_px = 24;
 inline constexpr int fullscreen_notice_top = 1216 - fullscreen_margin_y_px + 2;
 inline constexpr std::size_t kSleepWaitFooterBytes = 342U * (1216U - footer_top);
 inline constexpr char kProjectHome[] = "picopage.wulu.zone";
+/** Fork: product name shown on screens; internal identifiers (USB, OTA, card folders) keep Pico Page names. */
+inline constexpr char kProductName[] = "ocean1791";
+inline constexpr char kForkHome[] = "github.com/ocean1791/Pico-page";
 inline constexpr int viewer_left = 24, viewer_top = 104, viewer_width = 636, viewer_height = 1088;
 inline constexpr int viewer_toolbar_height = 96, viewer_action_left = 456;
 inline constexpr int viewer_contrast_levels = 3;
@@ -1564,10 +1567,11 @@ struct ReaderApp::Impl final : DisplayBackend {
         (void)parent_font; (void)wrap_parent;
         int left = 28;
         const bool to_library = parent.empty() || parent == tr("书库");
-        if (back && (!to_library || screen_home_visible())) {
-            // Round back button: a house when it leads to the library, a caret otherwise.
+        if (back) {
+            // Round back button: a house when it leads to the library, a caret otherwise. Fork: when the
+            // on-screen home button is hidden, a caret back button stays so no screen is a dead end.
             ring(64, 62, 30, 2);
-            if (to_library) ui_icon(ui_icons::kHome, 64, 62, 1);
+            if (to_library && screen_home_visible()) ui_icon(ui_icons::kHome, 64, 62, 1);
             else ui_icon(dictionary_icons::kPreviousPage, 64, 62, 1, dictionary_icons::kSize);
             left = 112;
             hits.push_back({0, 0, left, 104, back});
@@ -3259,14 +3263,14 @@ struct ReaderApp::Impl final : DisplayBackend {
     void draw_about() {
         view = View::About;
         hits.clear(); canvas.clear(); header(tr("关于"), Back, tr("设置"));
-        text("Pico Page", 36, 144, 44, 612, 1, true);
-        text(tr("Read Pico 墨水屏阅读固件"), 36, 206, 22, 612, 3);
+        text(kProductName, 36, 144, 44, 612, 1, true);
+        text(tr("基于 Pico Page（wulu，GPL-3.0）"), 36, 206, 22, 612, 3);
         canvas.line(24, 256, 660, 256, 1, 2);
         value_row(0, tr("版本"), "", firmware_version(), 256, 70);
         value_row(0, tr("硬件"), "", hardware_name(), 326, 70);
-        value_row(0, tr("作者"), "", "wulu", 396, 70);
-        value_row(0, tr("项目主页"), "", kProjectHome, 466, 70);
-        graphics::draw_qr(canvas, std::string("https://") + kProjectHome, 36, 572, 224);
+        value_row(0, tr("作者"), "", "ocean1791 · wulu", 396, 70);
+        value_row(0, tr("项目主页"), "", kForkHome, 466, 70);
+        graphics::draw_qr(canvas, std::string("https://") + kForkHome, 36, 572, 224);
         text(tr("扫码打开项目主页"), 284, 594, 28, 364, 1, true);
         wrapped(tr("查看介绍和字体下载。"), 284, 642, 364, 22, true, 3);
         text(tr("第三方组件"), 36, 840, 22, 612, 3);
@@ -3301,7 +3305,7 @@ struct ReaderApp::Impl final : DisplayBackend {
         const auto& page = kHelpPages[help_page];
         if (help_page == 3) { draw_help_demo(); return; }
         text(tr(page.title), 36, 144, 34, 612, 1, true);
-        text("Pico Page · " + firmware_version(), 36, 204, 22, 612, 3);
+        text(std::string(kProductName) + " · " + firmware_version(), 36, 204, 22, 612, 3);
         if (help_page == 2) { draw_help_demo(); return; }
         int body_height = 0;
         for (const auto& section : page.sections) body_height += wrapped(tr(section.body), 36, 0, 612, 26, false);
@@ -3463,11 +3467,11 @@ struct ReaderApp::Impl final : DisplayBackend {
     void draw_storage();
     const char* key_action_name(const std::string& action) const {
         return action == "prev_page" ? tr("上一页") : action == "next_page" ? tr("下一页") : action == "refresh" ? tr("全刷")
-             : action == "home" ? tr("回到书库") : tr("停用");
+             : action == "home" ? tr("回到书库") : action == "back" ? tr("返回") : tr("停用");
     }
     static std::string next_key_action(const std::string& action) {
         return action == "prev_page" ? "next_page" : action == "next_page" ? "refresh" : action == "refresh" ? "home"
-             : action == "home" ? "none" : "prev_page";
+             : action == "home" ? "back" : action == "back" ? "none" : "prev_page";
     }
     static bool hardware_home_key(const ReaderSettings& values) {
         return values.key_k1 == "home" || values.key_k2 == "home" || values.key_k3 == "home";
@@ -3977,6 +3981,7 @@ struct ReaderApp::Impl final : DisplayBackend {
     void input(const AppInput &input);
     void dispatch_input(const AppInput &input);
     void go_home();
+    void go_back();
     const std::string& physical_key_action(Input key) const {
         return key == Input::K1 ? settings.key_k1 : key == Input::K2 ? settings.key_k2 : settings.key_k3;
     }

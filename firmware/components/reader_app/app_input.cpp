@@ -1449,6 +1449,10 @@ void ReaderApp::Impl::input(const AppInput &input) {
             if (!input.queued) go_home();
             return;
         }
+        if (action == "back") {
+            if (!input.queued) go_back();
+            return;
+        }
         AppInput mapped = input;
         mapped.event.input = action == "prev_page" ? Input::K1 : action == "next_page" ? Input::K3 : Input::K2;
         dispatch_input(mapped);
@@ -1457,12 +1461,39 @@ void ReaderApp::Impl::input(const AppInput &input) {
     dispatch_input(input);
 }
 
-void ReaderApp::Impl::go_home() {
-    if (view == View::Statistics || view == View::Dictionary || view == View::DictionarySettings ||
-        content_loading || image_viewing || view == View::TextEntry || view == View::Portal || usb_prepared) {
+void ReaderApp::Impl::go_back() {
+    // Fork: hardware "back" key. One level up: closes reading menus, leaves sub-pages, then reading -> library.
+    if (content_loading || view == View::Portal || usb_prepared) { force_refresh(); return; }
+    if (view == View::Reading && image_viewing) { close_image_viewer(); return; }
+    if (view == View::Reading) { go_home(); return; }
+    if (view == View::Library) {
+        if (!folder.empty() || (library_browse && settings.library_home == "dashboard")) { go_home(); return; }
         force_refresh();
         return;
     }
+    if (view == View::Statistics) { statistics_control(Back); return; }
+    if (view == View::Dictionary || view == View::DictionarySettings) { dictionary_control(Back); return; }
+    back();
+}
+
+void ReaderApp::Impl::go_home() {
+    if (view == View::Statistics) {
+        // Fork: the home key used to only refresh here, leaving no way out when the on-screen button was hidden.
+        if (statistics_mutating()) { force_refresh(); return; }
+        cancel_statistics_query();
+        statistics_browse = {};
+        statistics_report.reset();
+        draw_library(); overlay();
+        return;
+    }
+    if (content_loading || view == View::Portal || usb_prepared) {
+        force_refresh();
+        return;
+    }
+    // Fork: leave these screens one level instead of only refreshing.
+    if (view == View::Dictionary || view == View::DictionarySettings) { dictionary_control(Back); return; }
+    if (image_viewing && view == View::Reading) { close_image_viewer(); return; }
+    if (view == View::TextEntry) { back(); return; }
     if (view == View::Library) {
         if (folder.empty() && library_browse && settings.library_home == "dashboard") {
             library_browse = false;

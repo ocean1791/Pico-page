@@ -86,7 +86,7 @@ void ReaderApp::Impl::draw_onboarding() {
         text("‹ " + std::string(tr("语言")), 28, 32, 28, 200);
         hits.push_back({0, 0, 228, 104, Back});
         text(tr("欢迎使用"), 36, 260, 26, 612, 3);
-        text("Pico Page", 36, 316, 72, 612, 1, true);
+        text(kProductName, 36, 316, 72, 612, 1, true);
         graphics::Font subtitle;
         if (subtitle.open_memory(kOnboardingFont, sizeof(kOnboardingFont)))
             title_lines(subtitle, tr("花一分钟，学会翻页和打开工具。"), 36, 424, 612, 34, false, 2);

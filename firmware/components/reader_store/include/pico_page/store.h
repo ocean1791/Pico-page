@@ -117,7 +117,7 @@ inline int step_reader_font_size(int size, int direction) {
 }
 
 inline bool valid_key_action(const std::string& action) {
-    return action == "prev_page" || action == "next_page" || action == "refresh" || action == "home" || action == "none";
+    return action == "prev_page" || action == "next_page" || action == "refresh" || action == "home" || action == "back" || action == "none";
 }
 
 struct ReaderSettings {
@@ -155,7 +155,7 @@ struct ReaderSettings {
     std::string library_view = "list";
     std::string library_folders = "first";  // Global only: first or recent.
     std::string library_sort = "recent";  // Global only: recent, name or name_desc.
-    // Global only: physical key actions. prev_page, next_page, refresh, home or none.
+    // Global only: physical key actions. prev_page, next_page, refresh, home, back or none.
     std::string key_k1 = "prev_page";
     std::string key_k2 = "refresh";
     std::string key_k3 = "next_page";
