@@ -170,7 +170,8 @@ void ReaderApp::Impl::reading_header(bool panel) {
         center(present ? tr("删书签") : tr("加书签"), bookmark_cell_left, 62, 684 - bookmark_cell_left, 20);
         hits.push_back({bookmark_cell_left, 0, 684 - bookmark_cell_left, 104, BookmarkToggle});
     }
-    canvas.line(0, 103, 683, 103, 1, 3);
+    if (picco()) dotted_rule(0, 683, 103, kPiccoRule);  // Fork: light dotted edge under the reading header.
+    else canvas.line(0, 103, 683, 103, 1, 3);
 }
 
 void ReaderApp::Impl::tool_icon(int id, int cx, int cy, std::uint8_t gray, std::uint8_t background) {

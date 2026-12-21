@@ -80,7 +80,7 @@ bool ReaderApp::Impl::finish_bookmark(bool redraw) {
 void ReaderApp::Impl::draw_toolbar() {
     // Fork: Boox-style icon tab bar; opening a tab shows the same bar on top of its panel.
     canvas.fill_rect(0, toolbar_top, 684, 1216 - toolbar_top, 15);
-    canvas.line(0, toolbar_top, 683, toolbar_top, 1, 3);
+    if (!picco()) canvas.line(0, toolbar_top, 683, toolbar_top, 1, 3);
     if (picco()) icon_tab_bar(toolbar_top + 8, 0, kPiccoTabIds, 4, 120);
     else icon_tab_bar(toolbar_top + 8, 0, kToolbarIds, 5, 120);
 }
@@ -136,14 +136,17 @@ void ReaderApp::Impl::draw_bookmarks(int list_top) {
         const auto &item = items[i];
         const bool selected = std::find(present.begin(), present.end(), i) != present.end();
         const std::uint8_t ink = selected ? 15 : 1;
-        if (selected) canvas.fill_rect(0, y, 684, row - 1, 1);
+        if (selected) canvas.fill_rect(0, y, 684, row - 1, picco() ? kPiccoSelect : 1);
         const auto position = selected ? std::string(tr("本页")) : item.percent >= 0 ? std::to_string(item.percent) + "%" : std::string();
         const int width = text_width(position, 22);
         title_lines(item.chapter.empty() ? ui : body, item.chapter.empty() ? tr("书签 ") + std::to_string(item.sequence) : item.chapter,
                     36, y + 18, 600 - width - 24, 26, selected, 1, ink);
         text(position, 648 - width, y + 20, 22, width, selected ? 15 : 3);
         title_lines(item.excerpt.empty() ? ui : body, item.excerpt.empty() ? tr("（本页没有文字）") : item.excerpt, 36, y + 64, 612, 22, false, 1, selected ? 15 : 3);
-        if (!selected) canvas.line(0, y + row - 1, 683, y + row - 1, 1, 2);
+        if (!selected) {
+            if (picco()) dotted_rule(36, 647, y + row - 2);
+            else canvas.line(0, y + row - 1, 683, y + row - 1, 1, 2);
+        }
         hits.push_back({0, y, 684, row, BookmarkBase + static_cast<int>(i)});
         y += row;
     }
@@ -180,7 +183,8 @@ void ReaderApp::Impl::contents_switch(int top) {
         hit_left = hit_right + 2;
         label_left = hit_left + padding;
     }
-    canvas.fill_rect(0, bottom - 2, 684, 2, 1);
+    if (picco()) dotted_rule(0, 683, bottom - 2);
+    else canvas.fill_rect(0, bottom - 2, 684, 2, 1);
 }
 
 void ReaderApp::Impl::draw_contents_jump(int top) {
@@ -392,8 +396,8 @@ void ReaderApp::Impl::draw_contents() {
         const int indent = std::min<int>(item.depth, 3) * 40;
         const bool selected = i == current, parent = toc_parent(i), located = !selected && contents_jump_located == i;
         const std::uint8_t ink = selected ? 15 : 1;
-        if (selected) canvas.fill_rect(0, y, 684, h - 1, 1);
-        if (located) canvas.fill_rect(0, y, 8, h - 1, 1);
+        if (selected) canvas.fill_rect(0, y, 684, h - 1, picco() ? kPiccoSelect : 1);
+        if (located) canvas.fill_rect(0, y, 8, h - 1, picco() ? kPiccoSelect : 1);
         title_lines(body, item.label, 36 + indent, y + (h - title_height(i)) / 2, title_width(i),
                     item.depth ? 24 : 28, selected, 2, ink);
         const int percent = toc_percent(i);
@@ -418,7 +422,10 @@ void ReaderApp::Impl::draw_contents() {
             center(std::to_string(count), 604, y + h / 2 - 20, 52, 26, ink);
             hits.push_back({572, y, 112, h, TocToggleBase + static_cast<int>(i)});
         }
-        if (!selected && !(paged && y + h == footer_zone)) canvas.line(0, y + h - 1, 683, y + h - 1, 1, 2);
+        if (!selected && !(paged && y + h == footer_zone)) {
+            if (picco()) dotted_rule(36, 647, y + h - 2);
+            else canvas.line(0, y + h - 1, 683, y + h - 1, 1, 2);
+        }
         hits.push_back({0, y, parent ? 572 : 684, h, TocBase + static_cast<int>(i)});
         y += h;
     }

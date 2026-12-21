@@ -1380,6 +1380,9 @@ struct ReaderApp::Impl final : DisplayBackend {
     }
     /** Fork: Boox Picco look (serif interface). Classic layout stays for the sans interface and upstream tests. */
     bool picco() const { return ui_serif; }
+    /** Fork Picco gray scale (0 black .. 15 white; Gray8 page updates keep 8 even steps). */
+    static constexpr std::uint8_t kPiccoSelect = 4;   // selected tab, switch, button fill
+    static constexpr std::uint8_t kPiccoRule = 9;     // dotted separators and bar edges
     std::size_t typography_page = 0;
     /** Picco list row with round −/+ buttons around the value. */
     void stepper_row(int y, int height, const std::string& label, const std::string& value,
@@ -1399,25 +1402,26 @@ struct ReaderApp::Impl final : DisplayBackend {
     }
     void pill_switch(int right, int cy, bool on) {
         constexpr int w = 92, h = 40;
+        const std::uint8_t ink = on ? kPiccoSelect : 8;
         const int x = right - w, y = cy - h / 2;
         // Rounded outline: two half rings joined by straight edges.
         for (int t = 0; t < 2; ++t) {
-            canvas.line(x + h / 2, y + t, x + w - h / 2, y + t, 1, 1);
-            canvas.line(x + h / 2, y + h - 1 - t, x + w - h / 2, y + h - 1 - t, 1, 1);
+            canvas.line(x + h / 2, y + t, x + w - h / 2, y + t, ink, 1);
+            canvas.line(x + h / 2, y + h - 1 - t, x + w - h / 2, y + h - 1 - t, ink, 1);
         }
         for (int dy = -h / 2; dy < h / 2; ++dy)
             for (int dx = -h / 2; dx <= 0; ++dx) {
                 const int d = dx * dx + dy * dy, r = h / 2;
                 if (d <= r * r && d >= (r - 2) * (r - 2)) {
-                    canvas.pixel(x + h / 2 + dx, cy + dy, 1);
-                    canvas.pixel(x + w - h / 2 - dx, cy + dy, 1);
+                    canvas.pixel(x + h / 2 + dx, cy + dy, ink);
+                    canvas.pixel(x + w - h / 2 - dx, cy + dy, ink);
                 }
             }
         // Knob on the left, label on the right, as on the Picco.
         const int kx = x + h / 2 + 2;
         for (int dy = -10; dy <= 10; ++dy)
             for (int dx = -10; dx <= 10; ++dx)
-                if (dx * dx + dy * dy <= 100) canvas.pixel(kx + dx, cy + dy, 1);
+                if (dx * dx + dy * dy <= 100) canvas.pixel(kx + dx, cy + dy, ink);
         const std::string label = on ? "ON" : "OFF";
         text(label, x + 40 + (w - 40 - text_width(label, 18)) / 2 - 4, top_for_middle(ui, 18, cy), 18, w - 40, on ? 1 : 3, on);
     }
@@ -1487,11 +1491,17 @@ struct ReaderApp::Impl final : DisplayBackend {
         for (int i = 0; i < count; ++i) {
             const int x = i * 684 / count, width = (i + 1) * 684 / count - x;
             const bool on = ids[i] == active;
-            if (on) canvas.fill_rect(x, top, width, height, 1);
+            const std::uint8_t fill = picco() ? kPiccoSelect : 1;
+            if (on) canvas.fill_rect(x, top, width, height, fill);
             else if (i && ids[i - 1] != active)
-                for (int y = top + 16; y < top + height - 16; y += 4) canvas.fill_rect(x, y, 2, 2, 3);
-            tool_icon(ids[i], x + width / 2, top + height / 2, on ? 15 : 1, on ? 1 : 15);
+                for (int y = top + 16; y < top + height - 16; y += 4) canvas.fill_rect(x, y, 2, 2, picco() ? kPiccoRule : 3);
+            tool_icon(ids[i], x + width / 2, top + height / 2, on ? 15 : 1, on ? fill : 15);
             hits.push_back({x, top, width, height, ids[i]});
+        }
+        if (picco()) {
+            // Picco: one light dotted edge instead of two black rules.
+            dotted_rule(0, 683, top, kPiccoRule);
+            return;
         }
         canvas.line(0, top, 683, top, 1, 2);
         canvas.line(0, top + height - 1, 683, top + height - 1, 1, 2);
@@ -1505,6 +1515,7 @@ struct ReaderApp::Impl final : DisplayBackend {
             }
     }
     void dotted_rule(int x0, int x1, int y, std::uint8_t gray = 3) {
+        if (picco() && gray == 3) gray = kPiccoRule;
         for (int x = x0; x <= x1; x += 4) canvas.fill_rect(x, y, 2, 2, gray);
     }
     // Top status strip: clock on the left, battery percentage and icon on the right.
@@ -1575,7 +1586,7 @@ struct ReaderApp::Impl final : DisplayBackend {
                 bool selected = false, int size = 28, bool bold = false) {
         if (picco()) {
             canvas.fill_rect(x, y, w, h, 15);
-            rounded_rect(x, y, w, h, std::min(h / 2, 16), 2, 1, selected);
+            rounded_rect(x, y, w, h, std::min(h / 2, 16), 2, selected ? kPiccoSelect : 1, selected);
             button_label(title, x, y, w, h, size, selected ? 15 : 1, bold);
             hits.push_back({x, y, w, h, id});
             return;
@@ -1820,7 +1831,8 @@ struct ReaderApp::Impl final : DisplayBackend {
     int typography_strip_top() const { return typography_tabs_top() - panel_strip; }
     void tabs(int top, int active) {
         canvas.fill_rect(0, top - panel_strip, 684, panel_strip, 15);
-        canvas.line(0, top - panel_strip, 683, top - panel_strip, 1, 3);
+        if (picco()) canvas.line(0, top - panel_strip, 683, top - panel_strip, kPiccoRule, 2);  // Fork: soft sheet edge.
+        else canvas.line(0, top - panel_strip, 683, top - panel_strip, 1, 3);
         // Collapse handle: a caret centred in the strip.
         ui_icon(ui_icons::kCaretDown, 342, top - panel_strip / 2, 3);
         hits.push_back({0, top - panel_strip, 684, panel_strip, Back});
@@ -2768,9 +2780,9 @@ struct ReaderApp::Impl final : DisplayBackend {
             const auto radio_row = [&](int id, const char* label, const char* hint, bool selected) {
                 text(tr(label), 36, y + 12, 26, 480);
                 text(tr(hint), 36, y + 48, 20, 520, 3);
-                ring(620, y + row_height / 2, 16, 2);
+                ring(620, y + row_height / 2, 16, 2, selected ? kPiccoSelect : 6);
                 if (selected) for (int dy = -8; dy <= 8; ++dy) for (int dx = -8; dx <= 8; ++dx)
-                    if (dx * dx + dy * dy <= 64) canvas.pixel(620 + dx, y + row_height / 2 + dy, 1);
+                    if (dx * dx + dy * dy <= 64) canvas.pixel(620 + dx, y + row_height / 2 + dy, kPiccoSelect);
                 dotted_rule(36, 647, y + row_height - 2);
                 hits.push_back({24, y, 636, row_height, id});
                 y += row_height;
