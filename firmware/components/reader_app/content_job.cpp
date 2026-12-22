@@ -442,7 +442,8 @@ void spread_bottom_slack(graphics::Page& page, const graphics::LayoutSpec& spec)
     const int slack = spec.top + spec.height - content_bottom;
     std::sort(row_tops.begin(), row_tops.end());
     row_tops.erase(std::unique(row_tops.begin(), row_tops.end()), row_tops.end());
-    if (slack <= 0 || slack >= tallest_line || row_tops.size() < 2) return;
+    // Fork: up to two lines of slack (widow/orphan moves, footnotes) are spread so that page bottoms line up.
+    if (slack <= 0 || slack >= 2 * tallest_line + tallest_line / 2 || row_tops.size() < 2) return;
     const auto shift = [&](int top) {
         const auto row = std::lower_bound(row_tops.begin(), row_tops.end(), top) - row_tops.begin();
         return static_cast<int>(slack * row / static_cast<std::ptrdiff_t>(row_tops.size() - 1));
@@ -634,7 +635,9 @@ graphics::Page plan_body(graphics::Font& font, const Chapter& source, std::size_
             auto shorter = spec;
             shorter.height = cut - spec.top;
             auto kept = plan_page_rows(font, source, start, shorter, collect, stop, fonts);
-            if (kept.error.empty() && kept.end > start && kept.end == page.tail_start) page = std::move(kept);
+            // The shorter page must end exactly where the moved line began (separators between blocks aside).
+            if (kept.error.empty() && kept.end > start && kept.end <= page.tail_start &&
+                readable_offset(source, kept.end, spec.original_epub) >= page.tail_start) page = std::move(kept);
         }
     }
     return page;
@@ -674,11 +677,23 @@ int note_area(graphics::Font& font, const Chapter& source, const ChapterNoteMark
     const auto [first, last] = notes_between(source, marks, begin, end);
     if (first == last) return 0;
     const NoteGeometry geometry(spec);
+    // Note heights depend only on the note font, width and alignment: measure each note once.
+    auto& cache = const_cast<ChapterNoteMarks&>(marks);
+    const auto key = (std::uint64_t{static_cast<std::uint32_t>(geometry.font_px)} << 40) ^
+        (std::uint64_t{static_cast<std::uint32_t>(spec.width)} << 20) ^
+        (std::uint64_t{static_cast<std::uint32_t>(geometry.cap)} << 1) ^ (spec.justify ? 1U : 0U);
+    if (cache.height_key != key || cache.heights.size() != marks.texts.size()) {
+        cache.heights.assign(marks.texts.size(), 0);
+        cache.height_key = key;
+    }
     int total = geometry.rule_gap;
     for (auto i = first; i < last && total < geometry.cap; ++i) {
-        const auto note = layout_note(font, marks.texts[i], spec, geometry, 0, geometry.cap, false);
-        if (!note.error.empty()) return 0;
-        total += note.next_top + geometry.gap;
+        if (!cache.heights[i]) {
+            const auto note = layout_note(font, marks.texts[i], spec, geometry, 0, geometry.cap, false);
+            if (!note.error.empty()) return 0;
+            cache.heights[i] = std::max(1, note.next_top);
+        }
+        total += cache.heights[i] + geometry.gap;
     }
     return std::min(total, geometry.cap);
 }
@@ -730,14 +745,25 @@ graphics::Page plan_content(graphics::Font& font, const Chapter& source, std::si
             graphics::Page again;
             if (shrink(area, again)) {
                 int final_area = note_area(font, source, marks, again.start, again.end, spec);
-                // A long note pushed its own reference off the page: keep one cut line of it instead.
                 const NoteGeometry geometry(spec);
                 const int minimal = geometry.rule_gap + 2 * geometry.line;
-                graphics::Page cut;
-                if (!final_area && minimal < area && shrink(minimal, cut) &&
-                    note_area(font, source, marks, cut.start, cut.end, spec)) {
-                    again = std::move(cut);
-                    final_area = std::min(minimal, note_area(font, source, marks, again.start, again.end, spec));
+                graphics::Page candidate;
+                if (!final_area && minimal < area && shrink(minimal, candidate)) {
+                    // A long note pushed its own reference off the page: keep one cut line of it instead.
+                    if (const int cut = note_area(font, source, marks, candidate.start, candidate.end, spec)) {
+                        again = std::move(candidate);
+                        final_area = std::min(minimal, cut);
+                    }
+                }
+                if (!final_area) {
+                    // The reference only fits with no room for its note: it moves on, and the text fills
+                    // the page down to the line before it instead of leaving the note area blank.
+                    const int step = std::max(1, spec.line_height / 2);
+                    for (int reserve = std::min(area, minimal) - step; reserve > 0; reserve -= step) {
+                        if (!shrink(reserve, candidate) || note_area(font, source, marks, candidate.start, candidate.end, spec))
+                            break;
+                        again = std::move(candidate);
+                    }
                 }
                 page = std::move(again);
                 body_spec.height = spec.height - final_area;

@@ -112,6 +112,8 @@ struct ChapterNoteMarks {
     std::vector<std::uint32_t> refs;    // Link indices, ordered by link start.
     std::vector<std::u32string> texts;  // Note text (marker first) for each ref.
     std::vector<std::pair<std::uint32_t, std::uint32_t>> bodies;  // Same-chapter note bodies left out of the flow.
+    std::vector<int> heights;  // Laid-out note heights for height_key (0 = not measured yet).
+    std::uint64_t height_key = 0;
 };
 struct Chapter {
     std::string resource;

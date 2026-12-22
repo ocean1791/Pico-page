@@ -878,14 +878,18 @@ struct ReaderApp::Impl final : DisplayBackend {
         return found;
     }
     void bookmark_ribbon(int cx, int top, int height, bool filled) {
-        constexpr int half = 12, notch = 12;
+        // Fork: even 2 px outline on every side; the V notch edges are 3 px wide horizontally so that
+        // their diagonal stroke matches the straight sides. Filled ribbons keep a gray body inside it.
+        constexpr int half = 12, notch = 12, side = 2, diagonal = 3;
         for (int y = 0; y < height; ++y) {
             const int cut = y < height - notch ? -1 : y - (height - notch);
             for (int x = -half; x < half; ++x) {
                 const bool inside = cut < 0 || x < -cut || x >= cut;
-                const bool edge = y < 3 || x < -half + 3 || x >= half - 3 ||
-                                  (cut >= 0 && ((x >= -cut - 3 && x < -cut) || (x >= cut && x < cut + 3)));
-                if (inside && (filled || edge)) canvas.pixel(cx + x, top + y, filled && picco() ? kPiccoMark : 1);
+                if (!inside) continue;
+                const bool edge = y < side || x < -half + side || x >= half - side ||
+                                  (cut >= 0 && ((x >= -cut - diagonal && x < -cut) || (x >= cut && x < cut + diagonal)));
+                if (edge) canvas.pixel(cx + x, top + y, 1);
+                else if (filled) canvas.pixel(cx + x, top + y, picco() ? kPiccoMark : 1);
             }
         }
     }
@@ -2715,6 +2719,7 @@ struct ReaderApp::Impl final : DisplayBackend {
                            const graphics::AuthorFonts* fonts = nullptr);
     // Fork (B3): page-bottom footnotes and the note card opened by tapping a note or its reference.
     bool render_text(const graphics::Page& planned, const graphics::AuthorFonts* fonts, const graphics::LayoutSpec& spec);
+    bool render_notes(const graphics::Page& planned, const graphics::LayoutSpec& spec);
     static constexpr const char* kNotePopupFrame = "note-popup";
     bool note_popup = false;
     std::optional<graphics::Canvas> note_return_canvas;

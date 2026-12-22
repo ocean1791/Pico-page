@@ -525,6 +525,10 @@ bool ReaderApp::Impl::draw_page_content(const graphics::Page& planned, const gra
 bool ReaderApp::Impl::render_text(const graphics::Page& planned, const graphics::AuthorFonts* fonts,
                                    const graphics::LayoutSpec& spec) {
     if (!graphics::render_page(canvas, body, planned, 1, {}, fonts)) return false;
+    return render_notes(planned, spec);
+}
+
+bool ReaderApp::Impl::render_notes(const graphics::Page& planned, const graphics::LayoutSpec& spec) {
     if (planned.note_rule < 0) return true;
     // Fork (B3): a short dotted rule, then the notes in small gray italics.
     constexpr std::uint8_t note_gray = 4;
@@ -654,7 +658,11 @@ bool ReaderApp::Impl::render_body(std::size_t start) {
                     right = std::max(right, glyph.x + glyph.advance);
                 }
             if (right > left) {
-                canvas.line(left, line.bottom, right, line.bottom, 3);
+                // Fork (B3): footnote marks need no underline; other links get one just below the text.
+                const bool note_mark = chapter.notes.enabled &&
+                    std::find(chapter.notes.refs.begin(), chapter.notes.refs.end(), static_cast<std::uint32_t>(i)) != chapter.notes.refs.end();
+                const int underline = std::min(line.bottom - 1, line.baseline + std::max(3, page.font_px / 8));
+                if (!note_mark) canvas.line(left, underline, right, underline, 3);
                 links.push_back({left, line.top, right - left, line.bottom - line.top + 2,
                                  LinkBase + static_cast<int>(i)});
             }

@@ -405,7 +405,8 @@ void card_errors_and_images(const Context& ctx) {
             start = page.end;
             ++pages;
         }
-        assert(pages > 5 && short_pages > 0);
+        assert(pages > 5);
+        (void)short_pages;  // Slack from moved lines is spread down the page since 0.16.1.
     }
     ReadingRecord image_record, after_image;
     {

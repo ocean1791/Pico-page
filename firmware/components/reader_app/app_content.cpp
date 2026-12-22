@@ -125,7 +125,14 @@ void ReaderApp::Impl::prepare_next(const std::function<bool()>& stop) {
     if (!next_bitmap && body_cache_room()) {
         const StageTimer timer{"next_page_bitmap", 0};
         auto bitmap = std::make_unique<graphics::Canvas>();
-        if (graphics::render_page(*bitmap, body, *next_page, 1, stop, &author_fonts)) next_bitmap = std::move(bitmap);
+        bool drawn = graphics::render_page(*bitmap, body, *next_page, 1, stop, &author_fonts);
+        if (drawn && next_page->note_rule >= 0) {
+            // Fork (B3): page-bottom notes are part of the prepared page too.
+            std::swap(canvas, *bitmap);
+            drawn = render_notes(*next_page, next_spec);
+            std::swap(canvas, *bitmap);
+        }
+        if (drawn) next_bitmap = std::move(bitmap);
         else if (stop && stop()) return;
     }
     prefetch_done = true;
