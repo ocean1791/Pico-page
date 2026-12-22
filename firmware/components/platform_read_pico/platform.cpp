@@ -283,6 +283,7 @@ bool pmu_events(bool& short_press, bool& wake_press, std::string& error, bool* l
         battery_state.percent = snapshot->soc_permille / 10;
         battery_state.millivolts = snapshot->battery_mv;
         battery_state.charging = snapshot->charge_state == PMU_CHARGE_CHARGING;
+        battery_state.full = snapshot->charge_state == PMU_CHARGE_FULL_INFERRED;
         if (!snapshot->pending_events) return true;
         if (!snapshot->event_ok || snapshot->event.event_id == 0) {
             // id and type read as zero when the count or the event register could not be

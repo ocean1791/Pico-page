@@ -167,6 +167,13 @@ void ReaderApp::Impl::draw_battery_icon(int center_x, int center_y) {
                 for (int col = 0; col < 9; ++col)
                     if (bolt[row] & (1U << (8 - col))) canvas.pixel(x + (w - 9) / 2 + col, y + 5 + row, 1);
         } else {
+            if (battery_charging) {
+                // Charging: a small bolt to the left of the outline, the level keeps rising inside.
+                static constexpr std::uint16_t bolt[] = {12, 28, 56, 112, 224, 510, 255, 14, 28, 56, 112, 224, 192};
+                for (int row = 0; row < 13; ++row)
+                    for (int col = 0; col < 9; ++col)
+                        if (bolt[row] & (1U << (8 - col))) canvas.pixel(x - 14 + col, y + 5 + row, 1);
+            }
             const auto level = std::to_string(std::clamp(*battery_percent, 0, 100));
             constexpr int size = 15;
             center(level, x + 2, top_for_middle(ui, size, center_y, true), w - 4, size, 1, true);

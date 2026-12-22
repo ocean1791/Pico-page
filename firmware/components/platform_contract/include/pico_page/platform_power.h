@@ -11,6 +11,7 @@ struct Battery {
     int percent = 0;
     int millivolts = 0;
     bool charging = false;  // Cleared when the charging status cannot be validated.
+    bool full = false;  // Fork: charger still connected and the PMU inferred a full battery.
 };
 
 /** Returns the latest validated battery snapshot, refreshed by poll(). */

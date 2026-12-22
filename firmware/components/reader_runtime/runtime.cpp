@@ -1,6 +1,7 @@
 #include "pico_page/runtime.h"
 #include "display_compatibility.h"
 #include "pico_page/app.h"
+#include "pico_page/battery_estimate.h"
 #include "pico_page/console.h"
 #include "pico_page/diagnostics.h"
 #include "pico_page/platform.h"
@@ -768,15 +769,23 @@ void pico_page::runtime::run() {
         delete latest;
         return true;
     };
+    pico_page::BatteryEstimate battery_estimate;
+    std::int64_t battery_load_us = 0;
+    constexpr std::int64_t battery_rest_us = 4'000'000;
     for (;;) {
         app->record_clock_sync(platform::take_clock_sync());
         app->poll_background(!sleep_requested && !resume_input.active() && (physical_source || pico_page::platform::input_waiting_before(
             std::numeric_limits<std::int64_t>::max())));
         const auto battery = pico_page::platform::battery();
-        app->set_battery(battery.valid ? std::optional<int>(battery.percent) : std::nullopt, battery.charging,
+        const auto battery_now_us = esp_timer_get_time();
+        if (app->pending_frame() || radio_active.load() || usb_mode) battery_load_us = battery_now_us;
+        const auto shown_battery = battery_estimate.update({battery.millivolts, battery.valid, battery.percent,
+            battery.charging, battery.full, battery_now_us - battery_load_us >= battery_rest_us, battery_now_us / 1000});
+        app->set_battery(battery.valid || battery.millivolts ? shown_battery : std::nullopt, battery.charging,
             !sleep_requested && !resume_input.active() && !physical_source &&
             !pico_page::platform::input_waiting_before(std::numeric_limits<std::int64_t>::max()));
         const auto presentation = present(*app);
+        if (presentation == Presentation::Presented) battery_load_us = esp_timer_get_time();
         if (presentation == Presentation::Failed && sleep_requested) {
             app->cancel_sleep();
             sleep_requested = false;

@@ -1,4 +1,5 @@
 #include "pico_page/core.h"
+#include "pico_page/battery_estimate.h"
 #include "../firmware/components/platform_read_pico/touch_moves.h"
 #include "../firmware/components/platform_read_pico/usb_block_range.h"
 #include "pico_page/released_tap.h"
@@ -21,6 +22,32 @@ struct Recorder final : DisplayBackend {
 };
 
 int main() {
+    {
+        using pico_page::BatteryEstimate;
+        CHECK(BatteryEstimate::percent_for_millivolts(4200) == 100);
+        CHECK(BatteryEstimate::percent_for_millivolts(3750) == 54);
+        CHECK(BatteryEstimate::percent_for_millivolts(3000) == 0);
+        BatteryEstimate battery;
+        std::int64_t now = 0;
+        const auto feed = [&](int mv, bool rested, bool charging = false, bool full = false, int pmu = 50) {
+            now += 30'000;
+            return *battery.update({mv, true, pmu, charging, full, rested, now});
+        };
+        CHECK(feed(3750, true) == 50);                      // starts from the PMU value
+        CHECK(feed(3751, true) == 50);
+        CHECK(feed(3752, true) == 54);                      // one start correction from rested samples
+        for (int i = 0; i < 6; ++i) CHECK(feed(3600, false) == 54);  // samples under load are ignored
+        CHECK(feed(3749, true) == 54);
+        int shown = 54;
+        for (int i = 0; i < 6; ++i) shown = feed(3700, true);
+        CHECK(shown < 54 && shown >= 51);                   // falls at most one point per minute
+        const int before_charge = shown;
+        CHECK(feed(3700, true, true) == before_charge);     // charging never lowers the level
+        for (int i = 0; i < 8; ++i) shown = feed(4050, true, true);
+        CHECK(shown > before_charge && shown <= 99);
+        CHECK(feed(4180, true, false, true) == 100);
+    }
+
     {
         using namespace pico_page::platform;
         using namespace pico_page::input;
