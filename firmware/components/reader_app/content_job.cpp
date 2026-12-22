@@ -1491,17 +1491,18 @@ void filter_library_listing(const FileStore& store, const std::string& root, i18
 
 std::string cover_failure_payload(const std::string& identity, ContentFailureKind kind) {
     if (identity.size() != 64 || !content_failure_is_permanent(kind)) return {};
-    return std::string("NEG3\n") + (kind == ContentFailureKind::NoCover ? "N\n" :
+    return std::string("NEG4\n") + (kind == ContentFailureKind::NoCover ? "N\n" :
         kind == ContentFailureKind::MissingResource ? "M\n" : "I\n") + identity;
 }
 static ContentFailureKind cover_failure_kind(std::string_view payload) {
     if (payload.size() != kCoverFailureBytes || payload[6] != '\n')
         return ContentFailureKind::None;
     const auto version = payload.substr(0, 5);
-    if (version != "NEG2\n" && version != "NEG3\n") return ContentFailureKind::None;
+    if (version != "NEG2\n" && version != "NEG3\n" && version != "NEG4\n") return ContentFailureKind::None;
     if (payload[5] == 'M') return ContentFailureKind::MissingResource;
     if (payload[5] == 'N') return ContentFailureKind::NoCover;
-    if (payload[5] == 'I' && version == "NEG3\n") return ContentFailureKind::InvalidFormat;
+    // Fork: decoding failures recorded before 0.16.0 are retried once; the fork reads more EPUBs and images.
+    if (payload[5] == 'I' && version == "NEG4\n") return ContentFailureKind::InvalidFormat;
     return ContentFailureKind::None;
 }
 

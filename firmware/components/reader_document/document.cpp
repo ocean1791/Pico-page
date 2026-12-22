@@ -1860,6 +1860,7 @@ struct EpubDocument::Impl {
     std::vector<std::uint32_t> html_repair_offsets;
     std::string cover, cover_page;
     bool missing_cover_item = false;
+    std::string named_cover;  // Fork: first manifest image whose id or path mentions "cover".
     ~Impl() { chapter_stream.reset(); if (zip.m_pState) mz_zip_reader_end(&zip); if (file) std::fclose(file); }
     ZipTiming* read_timing = nullptr;
     static std::size_t read(void* opaque, mz_uint64 offset, void* buffer, std::size_t size) {
@@ -2567,6 +2568,13 @@ bool EpubDocument::open_impl(const std::string& path, std::string& error, OpenMo
             if (!resolve(package, item.href, resource, fragment) || !fragment.empty()) return fail(error, "Invalid manifest resource");
             if (!budget.replace(opf, item.href, std::move(resource))) return fail(error, opf.error);
             if (token(item.properties, "cover-image") && next->cover.empty()) budget.replace(opf, next->cover, item.href);
+            if (next->named_cover.empty() && item.type.rfind("image/", 0) == 0) {
+                const auto mentions_cover = [](std::string value) {
+                    std::transform(value.begin(), value.end(), value.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+                    return value.find("cover") != std::string::npos;
+                };
+                if (mentions_cover(item.id) || mentions_cover(item.href)) next->named_cover = item.href;
+            }
             if (token(item.properties, "nav")) budget.replace(opf, navigation, item.href);
             if (item.type == "application/x-dtbncx+xml") budget.replace(opf, ncx, item.href);
         }
@@ -2694,7 +2702,7 @@ bool EpubDocument::read_cover(const std::string& path, std::vector<std::uint8_t>
     ContentFailureKind declared_failure = ContentFailureKind::None;
     std::string declared_error;
     if (!book.impl_->cover.empty()) {
-        if (book.read_image(book.impl_->cover, bytes, declared_error, stop, &declared_failure)) return true;
+        if (book.read_image(book.impl_->cover, bytes, declared_error, stop, &declared_failure, kMaxCoverImageBytes)) return true;
         if (content_failure_is_retryable(declared_failure)) return fail(error, declared_error, declared_failure);
     } else if (book.impl_->missing_cover_item) {
         declared_failure = ContentFailureKind::MissingResource;
@@ -2702,6 +2710,15 @@ bool EpubDocument::read_cover(const std::string& path, std::vector<std::uint8_t>
     }
     if (stop && stop()) return fail(error, kChapterCancelled, ContentFailureKind::Cancelled);
     const auto fail_fallback = [&](const std::string& detail, ContentFailureKind kind) {
+        if (!content_failure_is_retryable(kind) && !book.impl_->named_cover.empty()) {
+            std::string named_error;
+            ContentFailureKind named_failure = ContentFailureKind::None;
+            if (book.read_image(book.impl_->named_cover, bytes, named_error, stop, &named_failure, kMaxCoverImageBytes)) {
+                *failure_kind = ContentFailureKind::None;
+                error.clear();
+                return true;
+            }
+        }
         if (declared_failure != ContentFailureKind::None && !content_failure_is_retryable(kind))
             return fail(error, declared_error, declared_failure);
         return fail(error, detail, kind);
@@ -2709,7 +2726,7 @@ bool EpubDocument::read_cover(const std::string& path, std::vector<std::uint8_t>
     const bool has_guide_cover = !book.impl_->cover_page.empty();
     const auto& first_spine = book.impl_->book().spine.front();
     const auto& resource = has_guide_cover ? book.impl_->cover_page : first_spine.resource;
-    if (has_guide_cover && book.read_image(resource, bytes, error, stop, failure_kind)) return true;
+    if (has_guide_cover && book.read_image(resource, bytes, error, stop, failure_kind, kMaxCoverImageBytes)) return true;
     if (content_failure_is_retryable(*failure_kind)) return false;
     if (stop && stop()) return fail(error, kChapterCancelled, ContentFailureKind::Cancelled);
     if (has_guide_cover && *failure_kind == ContentFailureKind::MissingResource)
@@ -2728,9 +2745,13 @@ bool EpubDocument::read_cover(const std::string& path, std::vector<std::uint8_t>
         return fail_fallback(error, *failure_kind);
     parser.finish_block();
     const auto& chapter = parser.chapter;
-    if (parser.part != 0 || chapter.images.size() != 1 || chapter.blocks.size() != 1 || chapter.blocks.front().kind != BlockKind::Image)
-        return fail_fallback("EPUB has no supported cover", ContentFailureKind::NoCover);
-    return book.read_image(chapter.images.front().resource, bytes, error, stop, failure_kind);
+    // Fork: a cover page may carry a short caption beside its single image.
+    const bool single_image_page = parser.part == 0 && chapter.images.size() == 1 &&
+        (chapter.blocks.size() == 1 || chapter.text.size() <= 160);
+    if (!single_image_page) return fail_fallback("EPUB has no supported cover", ContentFailureKind::NoCover);
+    if (book.read_image(chapter.images.front().resource, bytes, error, stop, failure_kind, kMaxCoverImageBytes)) return true;
+    if (content_failure_is_retryable(*failure_kind)) return false;
+    return fail_fallback(error, *failure_kind);
 }
 
 bool chapter_memory_available(std::size_t bytes) { return memory_room(bytes); }
@@ -3532,7 +3553,7 @@ bool EpubDocument::read_font(const EmbeddedFont& font,
         }, &output, 0) && (!stop || !stop());
 }
 bool EpubDocument::read_image(const std::string& resource, std::vector<std::uint8_t>& bytes, std::string& error,
-                              const std::function<bool()>& stop, ContentFailureKind* failure_kind) {
+                              const std::function<bool()>& stop, ContentFailureKind* failure_kind, std::size_t max_bytes) {
     const auto fail = content_failure_reporter(failure_kind);
     const StageTimer timer{"image_read_inflate", 0};
     bytes.clear(); error.clear();
@@ -3541,7 +3562,7 @@ bool EpubDocument::read_image(const std::string& resource, std::vector<std::uint
     if (!impl_->file || resource.empty() || !path_parts(resource, canonical) || canonical != resource) return fail(error, "Invalid internal image path");
     const auto* entry = impl_->find_member(resource);
     if (!entry) return fail(error, "Missing EPUB image", ContentFailureKind::MissingResource);
-    if (!entry->bytes || entry->bytes > 2 * 1024 * 1024) return fail(error, "EPUB image exceeds 2 MiB limit");
+    if (!entry->bytes || entry->bytes > max_bytes) return fail(error, "EPUB image exceeds size limit");
     if (!platform_memory_room(entry->bytes)) return fail(error, "Image allocation unavailable", ContentFailureKind::OutOfMemory);
     bytes.resize(entry->bytes);
     struct Output { std::vector<std::uint8_t>& bytes; const std::function<bool()>& stop; bool cancelled = false; } output{bytes, stop};

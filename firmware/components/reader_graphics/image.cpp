@@ -21,7 +21,9 @@
 namespace pico_page::graphics {
 namespace {
 std::atomic<std::uint64_t> decode_count{0};
-constexpr std::size_t kEncodedLimit = 2 * 1024 * 1024;
+constexpr std::size_t kEncodedLimit = 6 * 1024 * 1024;
+// Fork: JPEG sides up to this decode at a reduced scale, so large covers still fit the pixel budget.
+constexpr unsigned kScaledJpegSideLimit = 16384;
 constexpr std::uint64_t kPixelLimit = 8 * 1024 * 1024;
 
 bool fail(std::string& error, ContentFailureKind* failure_kind, const std::string& message,
@@ -759,7 +761,10 @@ bool progressive_jpeg(const std::vector<std::uint8_t>& input, int width, int hei
         return fail(error, failure_kind, "JPEG header is invalid or unsupported",
             decoder->getLastError() == JPEG_ERROR_MEMORY ? ContentFailureKind::OutOfMemory : ContentFailureKind::InvalidFormat);
     const auto source_w = decoder->getWidth(), source_h = decoder->getHeight();
-    if (!dimensions(source_w, source_h)) return fail(error, failure_kind, "JPEG exceeds 4096-pixel side or 8-megapixel limit");
+    if (source_w <= 0 || source_h <= 0 || static_cast<unsigned>(source_w) > kScaledJpegSideLimit ||
+        static_cast<unsigned>(source_h) > kScaledJpegSideLimit ||
+        !dimensions((source_w + 7) / 8, (source_h + 7) / 8))
+        return fail(error, failure_kind, "JPEG exceeds 16384-pixel side limit");
     if (!raster.create(source_w, source_h, width, height)) return fail_out_of_memory(error, failure_kind);
     // JPEGDEC retains only DC coefficients, producing one pixel per 8-by-8 source block.
     if (!raster.source((source_w + 7) / 8, (source_h + 7) / 8)) return fail_out_of_memory(error, failure_kind);
@@ -793,11 +798,15 @@ bool jpeg(const std::vector<std::uint8_t>& input, int width, int height, Raster&
     }
     if (result != JDR_OK) return fail(error, failure_kind, "JPEG header is invalid or unsupported",
         result == JDR_MEM1 || result == JDR_MEM2 ? ContentFailureKind::OutOfMemory : ContentFailureKind::InvalidFormat);
-    if (!dimensions(decoder.width, decoder.height)) return fail(error, failure_kind, "JPEG exceeds 4096-pixel side or 8-megapixel limit");
+    if (!decoder.width || !decoder.height || decoder.width > kScaledJpegSideLimit || decoder.height > kScaledJpegSideLimit)
+        return fail(error, failure_kind, "JPEG exceeds 16384-pixel side limit");
     if (!raster.create(decoder.width, decoder.height, width, height)) return fail_out_of_memory(error, failure_kind);
     unsigned scale = 0;
     while (scale < 3 && static_cast<unsigned>(decoder.width >> (scale + 1)) >= raster.width &&
            static_cast<unsigned>(decoder.height >> (scale + 1)) >= raster.height) ++scale;
+    while (scale < 3 && !dimensions(decoder.width >> scale, decoder.height >> scale)) ++scale;
+    if (!dimensions(decoder.width >> scale, decoder.height >> scale))
+        return fail(error, failure_kind, "JPEG exceeds 4096-pixel side or 8-megapixel limit after scaling");
     if (!raster.source(decoder.width >> scale, decoder.height >> scale)) return fail_out_of_memory(error, failure_kind);
     result = jd_decomp(&decoder, [](JDEC* decoder, void* bitmap, JRECT* rect) -> int {
         auto& raster = static_cast<JpegInput*>(decoder->device)->raster;
@@ -937,7 +946,7 @@ bool render_image(Canvas& canvas, const std::vector<std::uint8_t>& encoded,
     if (x < 0 || y < 0 || width <= 0 || height <= 0 || width > canvas.width() || height > canvas.height() ||
         x > canvas.width() - width || y > canvas.height() - height || std::uint64_t(width) * height > 684U * 1216U)
         return fail(error, failure_kind, "Invalid image drawing area");
-    if (encoded.empty() || encoded.size() > kEncodedLimit) return fail(error, failure_kind, "Encoded image exceeds 2 MiB limit");
+    if (encoded.empty() || encoded.size() > kEncodedLimit) return fail(error, failure_kind, "Encoded image exceeds 6 MiB limit");
     Raster raster;
     raster.crop = crop;
     raster.stop = &stop;

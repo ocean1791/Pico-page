@@ -468,7 +468,8 @@ def generate(directory: Path) -> None:
         if kind == "missing":
             del broken["EPUB/cover.png"]
         elif kind == "oversized":
-            broken["EPUB/cover.png"] = entries["EPUB/large.png"]
+            broken["EPUB/cover.png"] = b"\x89PNG\r\n\x1a\n" + bytes(range(256)) * 8192 * 3  # above the cover read limit
+            del broken["EPUB/large.png"]
         else:
             broken["EPUB/cover.png"] = b"GIF89a unsupported cover"
         write_fixture(directory / (kind + "-image-cover.epub"), broken)

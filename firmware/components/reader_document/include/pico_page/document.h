@@ -329,9 +329,12 @@ public:
     /** Estimate of owned memory, excluding Expat pools and allocator overhead. Call between loads. */
     std::size_t retained_bytes() const;
     bool chapter_index_for(const std::string& resource, std::size_t& index) const;
-    /** Read an internal PNG/JPEG or GIF resource (GIF rendering uses its first frame), at most 2 MiB; output is cleared on failure. */
+    static constexpr std::size_t kMaxImageBytes = 2 * 1024 * 1024;
+    static constexpr std::size_t kMaxCoverImageBytes = 6 * 1024 * 1024;
+    /** Read an internal PNG/JPEG or GIF resource (GIF rendering uses its first frame), at most max_bytes; output is cleared on failure. */
     bool read_image(const std::string& resource, std::vector<std::uint8_t>& bytes, std::string& error,
-                    const std::function<bool()>& stop = {}, ContentFailureKind* failure_kind = nullptr);
+                    const std::function<bool()>& stop = {}, ContentFailureKind* failure_kind = nullptr,
+                    std::size_t max_bytes = kMaxImageBytes);
     /** Streams the matching ZIP member through a bounded sink. Output is provisional until CRC verification succeeds. */
     bool read_font(const EmbeddedFont& font, const std::function<bool(std::size_t, std::string_view)>& write,
                    const std::function<bool()>& stop = {});
