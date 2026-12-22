@@ -365,7 +365,7 @@ void ReaderApp::Impl::run_statistics(bool allow_start, bool idle) {
     const bool commit_due = statistics_flush_requested && statistics_collector.pending_count() && !statistics_retry_ms &&
         !save_failed && (statistics_pending || (idle && now_ms >= statistics_commit_after_ms));
     if (!commit_due && !statistics_pending && !detail_due) return;
-    if (save_job || bookmark_job || foreground_job || pending_content || cover_job || counting_job || content_loading) return;
+    if (save_job || bookmark_job || foreground_job || pending_content || cover_job || image_warm_job || counting_job || content_loading) return;
     if (session.needs_save() && !save_failed) {
         if (statistics_pending) schedule_save();
         return;
@@ -414,7 +414,7 @@ bool ReaderApp::Impl::flush_statistics_for_handoff() {
     if (!card_available || usb_prepared || portal_live) return true;
     if (!statistics_mutating() && (!statistics_collector.pending_count() || statistics_retry_ms)) return true;
     if (counting_job) counting_job->cancel();
-    if (counting_job || foreground_job || save_job || bookmark_job || cover_job) return false;
+    if (counting_job || foreground_job || save_job || bookmark_job || cover_job || image_warm_job) return false;
     auto work = statistics_mutating() ? std::exchange(statistics_pending, {}) : statistics_batch();
     if (!work) return true;
     start_statistics_work(std::move(work));

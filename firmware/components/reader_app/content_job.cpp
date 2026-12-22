@@ -1313,7 +1313,10 @@ void ContentJob::render_image() {
     FileStore store(request.root);
     const bool cacheable = request.kind == Kind::Image && !request.cache_name.empty();
     constexpr std::size_t size = 684U * 1216U / 2;
-    if (cacheable) {
+    if (cacheable && request.warm_image_only) {
+        std::unique_ptr<CacheReader> reader;
+        if (store.open_cache(request.cache_name, size + 32, reader) == StoreStatus::Ok && reader->size() == size + 32) return;
+    } else if (cacheable) {
         const StageTimer cache_timer{"image_cache_read", 0};
 #ifdef ESP_PLATFORM
         if (heap_caps_get_free_size(MALLOC_CAP_SPIRAM) < size + 256U * 1024 ||
@@ -1365,6 +1368,7 @@ void ContentJob::render_image() {
         const StageTimer cache_timer{"image_cache_write", 0};
         write_body_image_cache(store, request.cache_name, *result.image, stop);
     }
+    if (request.warm_image_only) result.image.reset();
 }
 void ContentJob::map_position() {
     const StageTimer timer{"position_mapping"};

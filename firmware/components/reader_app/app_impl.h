@@ -408,7 +408,12 @@ struct ReaderApp::Impl final : DisplayBackend {
     graphics::LayoutSpec next_spec;
     std::size_t warm_cursor = 0;
     bool prefetch_done = false;
+    // Fork (C4): background decode of the next page's images into the page image cache.
+    std::unique_ptr<ContentJob> image_warm_job;
+    std::set<std::string> images_warmed;
+    void start_image_warm(const graphics::Page& planned, const graphics::LayoutSpec& spec);
     void clear_prefetch() {
+        if (image_warm_job) image_warm_job->cancel();
         next_bitmap.reset();
         next_page.reset();
         warm_cursor = 0;
@@ -750,7 +755,7 @@ struct ReaderApp::Impl final : DisplayBackend {
         ++cover_generation; pending_covers.reset(); visible_requests.clear();
         if (cover_job) cover_job->cancel();
     }
-    void stop_covers() { cancel_covers(); cover_job.reset(); }
+    void stop_covers() { cancel_covers(); cover_job.reset(); image_warm_job.reset(); }
     void poll_covers(bool input_pending);
     void schedule_library_details();
     std::vector<Hit> hits, links;
@@ -903,7 +908,8 @@ struct ReaderApp::Impl final : DisplayBackend {
     void poll_bookmark(bool redraw = true) {
         if (!bookmark_job || !async_content) return;
         if (!bookmark_job->started()) {
-            if ((save_job && save_job->started()) || counting_job || cover_job ||
+            if (image_warm_job) image_warm_job->cancel();
+            if ((save_job && save_job->started()) || counting_job || cover_job || image_warm_job ||
                 (foreground_job && foreground_job->started() && !foreground_job->done())) return;
             if (!bookmark_job->start()) {
                 bookmark_job->result.bookmark_status = StoreStatus::IoError;
@@ -2650,7 +2656,7 @@ struct ReaderApp::Impl final : DisplayBackend {
     bool background_content_ready(bool allow_unsaved = false) const {
         return !sleep_cover_deadline && !power_menu_wait && (allow_unsaved || !session.needs_save()) && view == View::Reading && !image_viewing && has_book() && card_available && !usb_prepared &&
                !display.busy() && !deferred && !save_job && !bookmark_job && !foreground_job && !pending_content && !body_images_pending &&
-               !cover_job && !pending_covers;
+               !cover_job && !pending_covers && !image_warm_job;
     }
     bool chapter_cache_due() const {
         return chapter_cache_write_needed && chapter_cache && background_content_ready() && !counting_job;
@@ -3761,7 +3767,7 @@ struct ReaderApp::Impl final : DisplayBackend {
                !portal_live && !portal_requested && usb_action != UsbTransferAction::Start &&
                !sleep_cover_deadline && !power_menu_wait && !active_network && !network_worker_id &&
                !display.busy() && !content_loading && !foreground_job && !pending_content && !counting_job &&
-               !body_images_pending && !inline_image_pending && !session.needs_save() && !save_job && !bookmark_job && !cover_job &&
+               !body_images_pending && !inline_image_pending && !session.needs_save() && !save_job && !bookmark_job && !cover_job && !image_warm_job &&
                (view == View::Library || view == View::Reading || view == View::Settings || view == View::PowerSettings);
     }
     void prepare_custom_sleep(bool sleeping);

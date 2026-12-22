@@ -105,7 +105,7 @@ void ReaderApp::Impl::prepare_next(const std::function<bool()>& stop) {
         next_page.reset(); prefetch_done = true; return;
     }
 #endif
-    if (!next_page->images.empty()) { prefetch_done = true; return; }
+    if (!next_page->images.empty()) { start_image_warm(*next_page, next_spec); prefetch_done = true; return; }
     if (!body.set_pixel_size(next_page->font_px)) { next_page.reset(); prefetch_done = true; return; }
     const graphics::AuthorFontIo input{&author_fonts};
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(20);
@@ -190,7 +190,7 @@ void ReaderApp::Impl::poll_covers(bool input_pending) {
         }
     }
     if (pending_covers && pending_covers->generation != cover_generation) pending_covers.reset();
-    if (!pending_covers && !cover_job && !input_pending && !display.busy() && !save_job && !bookmark_job &&
+    if (!pending_covers && !cover_job && !image_warm_job && !input_pending && !display.busy() && !save_job && !bookmark_job &&
         !foreground_job && !pending_content && !counting_job && std::chrono::steady_clock::now() >= cover_retry_after &&
         schedule_cover_warmup()) return;
     if (input_pending || !pending_covers || display.busy() || save_job || bookmark_job || foreground_job || pending_content || counting_job ||
@@ -440,7 +440,39 @@ void ReaderApp::Impl::complete_inline_image(const ContentJob& job) {
     (void)submitted;
 }
 
+void ReaderApp::Impl::start_image_warm(const graphics::Page& planned, const graphics::LayoutSpec& spec) {
+    if (image_warm_job || !async_content || planned.images.empty()) return;
+    const auto name = page_image_cache_key(document.metadata().book_id, planned, spec);
+    if (name.empty() || images_warmed.count(name)) return;
+    if (images_warmed.size() >= 64) images_warmed.clear();
+    images_warmed.insert(name);
+#ifdef ESP_PLATFORM
+    // Only with room to spare, so that no cached chapter or cover has to give way.
+    if (heap_caps_get_free_size(MALLOC_CAP_SPIRAM) < ContentJob::cold_image_memory_required_bytes + 1024U * 1024 ||
+        heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM) < 684U * 1216U / 2 + 64U * 1024) return;
+#endif
+    ContentJob::Request request;
+    request.kind = ContentJob::Kind::Image;
+    request.warm_image_only = true;
+    request.root = root; request.path = root + "/" + book_path; request.identity = document.metadata();
+    request.book_index = verified_reader_index();
+    request.layout = spec;
+    request.page.start = planned.start; request.page.end = planned.end;
+    request.page.font_px = planned.font_px; request.page.images = planned.images;
+    request.image_resource = planned.images.front().resource;
+    request.cache_name = name;
+    request.generation = foreground_generation; request.chapter = chapter_index;
+    request.part = chapter.part; request.offset = planned.start;
+    image_warm_job = std::make_unique<ContentJob>(std::move(request));
+    if (!image_warm_job->start()) image_warm_job.reset();
+}
+
 void ReaderApp::Impl::poll_content(bool allow_inline) {
+    if (image_warm_job) {
+        // The worker is needed in the foreground, or the reader left: stop the warm-up.
+        if (pending_content || foreground_job || view != View::Reading || !has_book()) image_warm_job->cancel();
+        if (image_warm_job->done()) image_warm_job.reset();
+    }
     if (inline_image_pending && (view != View::Reading || image_viewing)) abandon_content();
     if (foreground_job && ((!content_loading && !inline_image_pending) || foreground_job->request.generation != foreground_generation)) {
         if (foreground_job->started() && !foreground_job->done()) return;
@@ -456,7 +488,7 @@ void ReaderApp::Impl::poll_content(bool allow_inline) {
     if (foreground_job->request.progressive && !allow_inline) return;
     if (!foreground_job->started()) {
         if (!content_loading && !inline_image_pending) { foreground_job.reset(); return; }
-        if (display.busy() || counting_job || save_job || cover_job || bookmark_job) return;
+        if (display.busy() || counting_job || save_job || cover_job || bookmark_job || image_warm_job) return;
         if ((foreground_job->request.kind == ContentJob::Kind::Open ||
              foreground_job->request.kind == ContentJob::Kind::StorageScan || foreground_job->request.kind == ContentJob::Kind::ClearCache ||
              ContentJob::dictionary_kind(foreground_job->request.kind)) && session.needs_save()) {

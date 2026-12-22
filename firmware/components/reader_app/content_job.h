@@ -179,6 +179,7 @@ public:
         std::vector<CoverSource> covers;
         bool return_cached_library_covers_first = false;
         bool warm_covers_only = false;  // Fork: fill the thumbnail cache on disk; return no pixels.
+        bool warm_image_only = false;   // Fork (C4): decode the next page's images into the disk cache only.
         i18n::Language library_language = i18n::Language::SimplifiedChinese;
         std::string cache_header;
         std::optional<PageCache> page_cache;

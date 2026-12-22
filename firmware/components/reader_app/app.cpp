@@ -7,7 +7,8 @@ namespace pico_page {
 void ReaderApp::Impl::poll_save() {
     if (!save_job) return;
     if (!save_job->started()) {
-        if (counting_job || cover_job || (bookmark_job && bookmark_job->started()) ||
+        if (image_warm_job) image_warm_job->cancel();  // Fork (C4): saving comes first.
+        if (counting_job || cover_job || image_warm_job || (bookmark_job && bookmark_job->started()) ||
             (foreground_job && foreground_job->started() && !foreground_job->done())) return;
         if (save_job->start()) return;
         save_job->result.progress.status = StoreStatus::IoError;
@@ -474,7 +475,7 @@ void ReaderApp::save_clock_sync(ClockSave when, std::chrono::steady_clock::time_
     if (!impl_->pending_clock_sync_at || (when == ClockSave::Idle && now < impl_->clock_sync_retry_at) ||
         !impl_->card_available || impl_->usb_prepared || impl_->portal_live ||
         impl_->display.busy() || impl_->save_job || impl_->bookmark_job || impl_->foreground_job ||
-        impl_->counting_job || impl_->cover_job) return;
+        impl_->counting_job || impl_->cover_job || impl_->image_warm_job) return;
     const auto status = impl_->store.save_clock_sync(impl_->pending_clock_sync_at);
     if (status == StoreStatus::Ok) {
         impl_->pending_clock_sync_at = 0;
@@ -1024,7 +1025,7 @@ bool ReaderApp::background_due() const {
             impl_->statistics_milliseconds() >= impl_->statistics_commit_after_ms &&
             impl_->view != View::PowerMenu && impl_->view != View::PowerOff && impl_->view != View::Sleeping) ||
            (impl_->library_listing_dirty && impl_->library_work_allowed()) ||
-           !!impl_->cover_job || impl_->pending_covers.has_value() || !!impl_->counting_job ||
+           !!impl_->cover_job || !!impl_->image_warm_job || impl_->pending_covers.has_value() || !!impl_->counting_job ||
            impl_->chapter_cache_due() || impl_->custom_prepare_due() || impl_->prefetch_due() ||
            impl_->chapter_prefetch_due() || impl_->counting_due();
 }
