@@ -57,7 +57,7 @@ inline constexpr char kForkHome[] = "github.com/ocean1791/Pico-page";
 inline constexpr int viewer_left = 24, viewer_top = 104, viewer_width = 636, viewer_height = 1088;
 inline constexpr int viewer_toolbar_height = 96, viewer_action_left = 456;
 inline constexpr int viewer_contrast_levels = 3;
-inline constexpr auto inline_image_delay = std::chrono::milliseconds(250);
+inline constexpr auto inline_image_delay = std::chrono::milliseconds(30);
 inline constexpr auto dictionary_loading_panel_delay = std::chrono::milliseconds(500);
 inline constexpr std::size_t kMaxScannedFonts = 256;
 inline constexpr std::size_t kMaxFontChoices = kMaxScannedFonts + 1;

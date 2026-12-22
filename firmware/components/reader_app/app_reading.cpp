@@ -482,14 +482,6 @@ bool ReaderApp::Impl::draw_page_content(const graphics::Page& planned, const gra
                     draw_image_error(box);
             return graphics::render_page(canvas, body, planned, 1, {}, fonts);
         }
-        if (async_content && progressive) {
-            body_images_pending = true;
-            for (const auto& box : planned.images) {
-                outline(box.x, box.y + 12, box.width, box.height - 24, 2);
-                center(tr("正在准备图片…"), box.x + 8, box.y + box.height / 2 - 14, box.width - 16, 24, 3);
-            }
-            return graphics::render_page(canvas, body, planned, 1, {}, fonts);
-        }
         const auto cache_name = spec.original_epub && view == View::Typography ? std::string{} :
             page_image_cache_key(document.metadata().book_id, planned, spec);
         const bool cacheable = !cache_name.empty();
@@ -504,6 +496,11 @@ bool ReaderApp::Impl::draw_page_content(const graphics::Page& planned, const gra
                     return graphics::render_page(canvas, body, planned, 1, {}, fonts);
                 }
             }
+        }
+        if (async_content && progressive) {
+            // Fork: the image area stays blank until the decoded image arrives; no placeholder text or frame.
+            body_images_pending = true;
+            return graphics::render_page(canvas, body, planned, 1, {}, fonts);
         }
         bool all_drawn = true;
         for (const auto& box : planned.images) {
