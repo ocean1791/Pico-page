@@ -301,6 +301,7 @@ void ReaderApp::Impl::draw_typography(bool prepare_images) {
                 switch_row(AlignmentToggle, tr("两端对齐"), draft.justify);
             }
             switch_row(FullscreenToggle, tr("全屏阅读"), draft.fullscreen_reading);
+            if (!txt) switch_row(PageNotesToggle, tr("页底注释"), draft.page_notes);
         }
         // Pager row: ^ n/2 v
         const int pager_top = 1128 - 8 - 64;

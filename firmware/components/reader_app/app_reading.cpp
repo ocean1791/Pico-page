@@ -480,7 +480,7 @@ bool ReaderApp::Impl::draw_page_content(const graphics::Page& planned, const gra
                 if (!prepared_image || !prepared_image_error.empty() ||
                     std::find(prepared_image_failures.begin(), prepared_image_failures.end(), box.begin) != prepared_image_failures.end())
                     draw_image_error(box);
-            return graphics::render_page(canvas, body, planned, 1, {}, fonts);
+            return render_text(planned, fonts, spec);
         }
         const auto cache_name = spec.original_epub && view == View::Typography ? std::string{} :
             page_image_cache_key(document.metadata().book_id, planned, spec);
@@ -493,14 +493,14 @@ bool ReaderApp::Impl::draw_page_content(const graphics::Page& planned, const gra
                 cached.resize(cached.size() - 32);
                 if (md5_hex(cached) == digest) {
                     std::memcpy(canvas.data(), cached.data(), cached.size());
-                    return graphics::render_page(canvas, body, planned, 1, {}, fonts);
+                    return render_text(planned, fonts, spec);
                 }
             }
         }
         if (async_content && progressive) {
             // Fork: the image area stays blank until the decoded image arrives; no placeholder text or frame.
             body_images_pending = true;
-            return graphics::render_page(canvas, body, planned, 1, {}, fonts);
+            return render_text(planned, fonts, spec);
         }
         bool all_drawn = true;
         for (const auto& box : planned.images) {
@@ -519,7 +519,67 @@ bool ReaderApp::Impl::draw_page_content(const graphics::Page& planned, const gra
                 store.save_cache(cache_name, pixels);
         }
     }
-    return graphics::render_page(canvas, body, planned, 1, {}, fonts);
+    return render_text(planned, fonts, spec);
+}
+
+bool ReaderApp::Impl::render_text(const graphics::Page& planned, const graphics::AuthorFonts* fonts,
+                                   const graphics::LayoutSpec& spec) {
+    if (!graphics::render_page(canvas, body, planned, 1, {}, fonts)) return false;
+    if (planned.note_rule < 0) return true;
+    // Fork (B3): a short dotted rule, then the notes in small gray italics.
+    constexpr std::uint8_t note_gray = 4;
+    for (int x = spec.left; x < spec.left + spec.width / 4; x += 4) canvas.fill_rect(x, planned.note_rule, 2, 2, note_gray);
+    graphics::Page notes;
+    notes.font_px = planned.font_px;
+    notes.glyphs = planned.note_glyphs;
+    if (!graphics::render_page(canvas, body, notes, note_gray)) return false;
+    for (const auto& note : planned.notes)
+        if (note.label_top >= 0) text(tr("点按继续阅读 ›"), spec.left, note.label_top, note.label_px, spec.width, note_gray);
+    return true;
+}
+
+bool ReaderApp::Impl::open_note_popup(std::size_t link) {
+    const auto& marks = chapter.notes;
+    const auto ref = std::find(marks.refs.begin(), marks.refs.end(), static_cast<std::uint32_t>(link));
+    if (!marks.ready || !marks.enabled || ref == marks.refs.end() || display.busy()) return false;
+    const auto& note = marks.texts[static_cast<std::size_t>(ref - marks.refs.begin())];
+    note_return_canvas = canvas;
+    note_popup = true;
+    fade_canvas();
+    constexpr int card_x = 40, card_w = 604, pad = 36, inner_w = card_w - 2 * pad;
+    const int size = std::max(22, std::min(34, settings.font_size_px * 4 / 5));
+    graphics::LayoutSpec spec;
+    spec.left = card_x + pad;
+    spec.width = inner_w;
+    spec.font_px = size;
+    spec.line_height = size * 3 / 2;
+    spec.indent_chars = 0;
+    spec.justify = settings.justify;
+    spec.top = 0;
+    spec.height = 1216 - 2 * 96 - 2 * pad - 72;
+    const graphics::StyledLayout italic{0, 0, spec.justify ? graphics::TextAlign::Justify : graphics::TextAlign::Start,
+        [&](std::size_t) { return graphics::GlyphStyle{size, spec.line_height, false, true}; }};
+    auto laid = graphics::layout_page(body, note, 0, spec, true, {}, &italic);
+    const int text_h = laid.error.empty() ? laid.next_top : 0;
+    const int height = pad + text_h + 24 + 40 + pad;
+    const int top = std::max(96, (1216 - height) / 2);
+    canvas.fill_rect(card_x, top, card_w, height, 15);
+    rounded_rect(card_x, top, card_w, height, 28, 2, picco() ? kPiccoEdge : 1, false);
+    for (auto& glyph : laid.glyphs) glyph.baseline += top + pad;
+    graphics::render_page(canvas, body, laid, 1);
+    if (laid.end < note.size()) text("…", card_x + pad, top + pad + text_h - 8, size, inner_w, 3);
+    center(tr("点按任意处关闭"), card_x, top + height - pad - 32, card_w, 20, 5);
+    display.present({{kNotePopupFrame, 0, 0, ++ui_sequence}, {}, FramePurpose::Overlay, RefreshIntent::Content});
+    return true;
+}
+
+void ReaderApp::Impl::close_note_popup(bool present) {
+    if (!note_popup) return;
+    note_popup = false;
+    if (note_return_canvas) canvas = std::move(*note_return_canvas);
+    note_return_canvas.reset();
+    if (present)
+        display.present({{kNotePopupFrame, 0, 0, ++ui_sequence}, {}, FramePurpose::Overlay, RefreshIntent::Content});
 }
 
 bool ReaderApp::Impl::render_body(std::size_t start) {
@@ -600,6 +660,8 @@ bool ReaderApp::Impl::render_body(std::size_t start) {
             }
         }
     }
+    for (const auto& note : page.notes)
+        links.push_back({0, note.top - 4, 684, note.bottom - note.top + 8, LinkBase + static_cast<int>(note.link)});
     if (link_return) {
         canvas.fill_rect(0, 0, 684, 104, 15);
         text(tr("‹ 返回原位置"), 28, 30, 28, 612);

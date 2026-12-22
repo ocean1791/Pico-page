@@ -825,6 +825,7 @@ void ReaderApp::Impl::control(int id, PageTurnOrigin turn_origin) {
         const auto i = static_cast<std::size_t>(id - LinkBase);
         if (i >= chapter.links.size())
             return;
+        if (open_note_popup(i)) return;
         const auto link = chapter.links[i];
         if (link.external) {
             message = tr("外部链接无法在阅读器中打开");
@@ -1363,6 +1364,11 @@ void ReaderApp::Impl::control(int id, PageTurnOrigin turn_origin) {
         reset_overrides = false;
         draw_typography();
         break;
+    case PageNotesToggle:
+        draft.page_notes = !draft.page_notes;
+        reset_overrides = false;
+        draw_typography();
+        break;
     case AlignmentToggle:
         draft.justify = !draft.justify;
         reset_overrides = false;
@@ -1479,6 +1485,11 @@ void ReaderApp::Impl::input(const AppInput &input) {
     // Fork: pull-down quick panel. While it is open it owns every input; keys and swipes close it.
     if (quick_panel) {
         if (accepted) quick_panel_input(input);
+        return;
+    }
+    if (note_popup) {
+        // Fork (B3): the note card closes on any tap or key.
+        if (accepted && !display.busy()) close_note_popup(true);
         return;
     }
     if (input.event.input == Input::PullDown) {

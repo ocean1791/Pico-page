@@ -105,6 +105,14 @@ inline constexpr std::size_t kMaxEmbeddedFontBytes = 2U * 1024 * 1024;
  * One part of a chapter as normalized Unicode text. Offsets are Unicode scalar indices into
  * this part; source anchors are independent of the division into parts.
  */
+/** Fork: footnote references found in a chapter, computed lazily by the reader for page-bottom notes. */
+struct ChapterNoteMarks {
+    bool ready = false;
+    bool enabled = false;
+    std::vector<std::uint32_t> refs;    // Link indices, ordered by link start.
+    std::vector<std::u32string> texts;  // Note text (marker first) for each ref.
+    std::vector<std::pair<std::uint32_t, std::uint32_t>> bodies;  // Same-chapter note bodies left out of the flow.
+};
 struct Chapter {
     std::string resource;
     std::uint32_t part = 0;
@@ -130,6 +138,7 @@ struct Chapter {
     bool author_style_fallback = false;
     /** All runs in this complete EPUB body are hidden by successfully resolved author styles. */
     bool author_body_hidden = false;
+    mutable ChapterNoteMarks notes;
     /** Style indices are one-based; zero denotes the initial style. */
     const document::css::ComputedStyle& style(std::uint16_t index) const;
     /** Maps a Unicode scalar index in text to a source anchor; inserted separators return false. */

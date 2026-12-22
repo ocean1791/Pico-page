@@ -67,6 +67,7 @@ void ReaderApp::Impl::apply_typography() {
     const auto effective = store.load_settings(book_path).settings;
     const bool layout_changed = effective.original_epub != settings.original_epub ||
         effective.txt_reflow != settings.txt_reflow || effective.fullscreen_reading != settings.fullscreen_reading ||
+        effective.page_notes != settings.page_notes ||
         effective.original_weight_adjustment != settings.original_weight_adjustment || effective.justify != settings.justify ||
         effective.font != settings.font ||
         effective.font_weight != settings.font_weight ||
@@ -280,6 +281,7 @@ void ReaderApp::complete_frame(bool success, bool full_clean) {
     const auto result = impl_->display.finish(frame.token, success);
     // Fork: any other frame replaced the quick panel on screen; its saved screen is no longer current.
     if (impl_->quick_panel && frame.token.book_id != Impl::kQuickPanelFrame) impl_->drop_quick_panel();
+    if (impl_->note_popup && frame.token.book_id != Impl::kNotePopupFrame) impl_->drop_note_popup();
     impl_->pending.reset();
     if (impl_->foreground_job) impl_->foreground_job->resume();
     if (impl_->counting_job) impl_->counting_job->resume();

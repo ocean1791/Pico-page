@@ -180,6 +180,7 @@ struct LayoutSpec {
     bool txt_reflow = false;
     bool starts_in_paragraph = false;
     int original_weight_adjustment = 0;
+    bool page_notes = false;  // Fork: footnotes at the page bottom.
 };
 
 struct PositionedGlyph {
@@ -227,6 +228,11 @@ struct Page {
     int tail_paragraph_lines = 0;     // Lines of the tail line's paragraph on this page.
     bool tail_paragraph_start = false;  // That paragraph starts on this page.
     bool tail_paragraph_end = false;    // The tail line ends its paragraph.
+    // Fork: page-bottom footnotes, drawn in gray below a dotted rule at note_rule.
+    struct Note { int top = 0; int bottom = 0; std::uint32_t link = 0; int label_top = -1; int label_px = 0; };
+    int note_rule = -1;
+    std::vector<Note> notes;
+    std::vector<PositionedGlyph> note_glyphs;
 };
 
 struct SelectionBox { int x, y, width, height; };

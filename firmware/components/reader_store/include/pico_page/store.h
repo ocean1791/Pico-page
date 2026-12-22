@@ -138,6 +138,7 @@ struct ReaderSettings {
     bool fullscreen_reading = true;
     bool original_epub = true;
     bool txt_reflow = false;
+    bool page_notes = true;  // Fork: footnotes at the page bottom.
 #ifdef ESP_PLATFORM
     // Fork: device builds turn pages with the 30-frame Gray8 waveform and clean more often.
     std::string refresh_preset = "fast";

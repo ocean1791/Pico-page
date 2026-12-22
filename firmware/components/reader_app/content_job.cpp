@@ -10,6 +10,10 @@
 #include <algorithm>
 #include <array>
 #include <utility>
+#include <map>
+#include <mutex>
+#include <set>
+#include <unordered_map>
 #ifdef ESP_PLATFORM
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
@@ -52,7 +56,8 @@ void ContentJob::delay_starts_for_test(Kind kind, std::chrono::milliseconds dela
     delayed_kind = kind; injected_delay = delay;
 }
 #endif
-std::size_t readable_offset(const Chapter& source, std::size_t start, bool author) {
+namespace {
+std::size_t visible_offset(const Chapter& source, std::size_t start, bool author) {
     auto run = std::lower_bound(source.runs.begin(), source.runs.end(), start,
         [](const TextRun& item, std::size_t offset) { return item.end <= offset; });
     for (; run != source.runs.end(); ++run) {
@@ -61,6 +66,205 @@ std::size_t readable_offset(const Chapter& source, std::size_t start, bool autho
             return std::max<std::size_t>(start, run->begin);
     }
     return source.text.size();
+}
+
+// ---- Fork (B3): footnotes at the page bottom ----
+// Note references are short links (*, [*], (1), 12) whose target paragraph holds the note. Notes in
+// the same chapter leave the text flow; notes in another file (notes.xhtml) are read once per book.
+constexpr std::size_t kNoteStoreBytes = 384 * 1024;
+constexpr std::size_t kNoteTextLimit = 2400;
+struct NoteStore {
+    std::mutex mutex;
+    std::string book;
+    std::map<std::string, std::string> texts;  // resource#fragment -> UTF-8 note text
+    std::set<std::string> indexed;
+    std::size_t bytes = 0;
+};
+NoteStore& note_store() { static NoteStore store; return store; }
+
+void append_utf8(std::string& out, char32_t c) {
+    if (c < 0x80) out += static_cast<char>(c);
+    else if (c < 0x800) { out += static_cast<char>(0xc0 | (c >> 6)); out += static_cast<char>(0x80 | (c & 0x3f)); }
+    else if (c < 0x10000) {
+        out += static_cast<char>(0xe0 | (c >> 12)); out += static_cast<char>(0x80 | ((c >> 6) & 0x3f));
+        out += static_cast<char>(0x80 | (c & 0x3f));
+    } else {
+        out += static_cast<char>(0xf0 | (c >> 18)); out += static_cast<char>(0x80 | ((c >> 12) & 0x3f));
+        out += static_cast<char>(0x80 | ((c >> 6) & 0x3f)); out += static_cast<char>(0x80 | (c & 0x3f));
+    }
+}
+bool blank(char32_t c) { return c == U' ' || c == U'\n' || c == U'\r' || c == U'\t' || c == 0xa0 || c == 0x3000 || c == 0x200b; }
+bool marker_scalar(char32_t c) {
+    return (c >= U'0' && c <= U'9') || c == U'*' || c == U'[' || c == U']' || c == U'(' || c == U')' ||
+        c == 0x2020 || c == 0x2021 || c == 0xa7 || c == U'#' || c == 0xb9 || c == 0xb2 || c == 0xb3 ||
+        (c >= 0x2070 && c <= 0x2079) || c == U'.' || blank(c);
+}
+std::u32string note_marker(const Chapter& source, const DocumentLink& link) {
+    if (link.external || link.fragment.empty() || link.end <= link.begin || link.end > source.text.size() ||
+        link.end - link.begin > 8) return {};
+    std::u32string marker;
+    for (auto i = link.begin; i < link.end; ++i) {
+        const auto c = source.text[i];
+        if (!marker_scalar(c)) return {};
+        if (!blank(c) && c != U'.') marker += c;
+    }
+    return marker;
+}
+/** Text of the paragraph that a fragment starts, without a leading back-link. Empty when it is no note. */
+std::u32string note_body(const Chapter& source, std::uint32_t offset, std::uint32_t& block_begin,
+                         std::uint32_t& block_end, bool& back_link) {
+    back_link = false;
+    const auto block = std::lower_bound(source.blocks.begin(), source.blocks.end(), offset,
+        [](const TextBlock& item, std::uint32_t at) { return item.end <= at; });
+    if (block == source.blocks.end() || block->begin > offset || offset - block->begin > 2 ||
+        (block->kind != BlockKind::Paragraph && block->kind != BlockKind::ListItem)) return {};
+    block_begin = block->begin;
+    block_end = std::min<std::uint32_t>(block->end, static_cast<std::uint32_t>(source.text.size()));
+    std::uint32_t begin = block_begin;
+    while (begin < block_end && blank(source.text[begin])) ++begin;
+    const auto link = std::lower_bound(source.links.begin(), source.links.end(), begin,
+        [](const DocumentLink& item, std::uint32_t at) { return item.begin < at; });
+    if (link != source.links.end() && link->begin == begin && link->end <= block_end && link->end - link->begin <= 8) {
+        back_link = true;
+        begin = link->end;
+    }
+    std::u32string text;
+    for (auto i = begin; i < block_end && text.size() < kNoteTextLimit; ++i) {
+        const auto c = source.text[i];
+        if (c == 0xfffc) continue;
+        if (blank(c)) { if (!text.empty() && text.back() != U' ') text += U' '; }
+        else text += c;
+    }
+    while (!text.empty() && text.back() == U' ') text.pop_back();
+    return text;
+}
+std::u32string compose_note(const std::u32string& marker, std::u32string body) {
+    if (body.compare(0, marker.size(), marker) == 0) body.erase(0, marker.size());
+    std::size_t lead = 0;
+    while (lead < body.size() && (body[lead] == U' ' || body[lead] == U'.')) ++lead;
+    body.erase(0, lead);
+    if (body.empty()) return {};
+    return marker + U' ' + body;
+}
+void index_note_resource(NoteStore& store, EpubDocument& document, const std::string& resource,
+                         const std::function<bool()>& stop) {
+    std::size_t index = 0;
+    if (!document.chapter_index_for(resource, index)) return;
+    for (std::uint32_t part = 0; part < 64; ++part) {
+        Chapter notes;
+        std::string error;
+        if (!document.load_chapter(index, notes, error, ChapterLoad::Reading, part, stop)) return;
+        for (const auto& fragment : notes.fragments) {
+            std::uint32_t begin = 0, end = 0;
+            bool back_link = false;
+            const auto body = note_body(notes, fragment.offset, begin, end, back_link);
+            if (body.empty() || !back_link) continue;
+            std::string utf8;
+            for (const auto c : body) append_utf8(utf8, c);
+            const auto key = resource + "#" + fragment.id;
+            if (store.bytes + key.size() + utf8.size() > kNoteStoreBytes) return;
+            store.bytes += key.size() + utf8.size();
+            store.texts.emplace(key, std::move(utf8));
+        }
+        if (notes.last_part) return;
+    }
+}
+}
+
+void prepare_page_notes(EpubDocument& document, const Chapter& chapter, const std::function<bool()>& stop) {
+    std::vector<std::string> wanted;
+    for (const auto& link : chapter.links)
+        if (link.resource != chapter.resource && !note_marker(chapter, link).empty() &&
+            std::find(wanted.begin(), wanted.end(), link.resource) == wanted.end()) wanted.push_back(link.resource);
+    auto& store = note_store();
+    const std::lock_guard<std::mutex> lock(store.mutex);
+    const auto& book = document.metadata().book_id;
+    if (store.book != book) { store.texts.clear(); store.indexed.clear(); store.bytes = 0; store.book = book; }
+    for (const auto& resource : wanted) {
+        if (store.indexed.count(resource)) continue;
+        const auto before = store.texts.size();
+        index_note_resource(store, document, resource, stop);
+        if (stop && stop()) {
+            // Cancelled: forget the partial index so that every reader sees the same notes later.
+            const auto prefix = resource + "#";
+            for (auto it = store.texts.lower_bound(prefix); it != store.texts.end() && it->first.compare(0, prefix.size(), prefix) == 0;) {
+                store.bytes -= it->first.size() + it->second.size();
+                it = store.texts.erase(it);
+            }
+            (void)before;
+            return;
+        }
+        store.indexed.insert(resource);
+    }
+}
+
+const ChapterNoteMarks& chapter_notes(const Chapter& source, bool enabled) {
+    auto& marks = source.notes;
+    if (marks.ready && marks.enabled == enabled) return marks;
+    marks = {};
+    marks.ready = true;
+    marks.enabled = enabled;
+    if (!enabled || source.links.empty()) return marks;
+    std::unordered_map<std::string_view, std::uint32_t> fragments;
+    std::vector<std::uint32_t> refs;
+    std::vector<std::u32string> texts;
+    for (std::uint32_t i = 0; i < source.links.size(); ++i) {
+        const auto& link = source.links[i];
+        const auto marker = note_marker(source, link);
+        if (marker.empty()) continue;
+        std::u32string body;
+        if (link.resource == source.resource) {
+            if (fragments.empty()) {
+                fragments.reserve(source.fragments.size());
+                for (const auto& fragment : source.fragments) fragments.emplace(fragment.id, fragment.offset);
+            }
+            const auto target = fragments.find(link.fragment);
+            if (target == fragments.end() || target->second < link.end) continue;
+            std::uint32_t begin = 0, end = 0;
+            bool back_link = false;
+            body = note_body(source, target->second, begin, end, back_link);
+            if (body.empty() || (begin <= link.begin && link.begin < end)) continue;
+            marks.bodies.emplace_back(begin, end);
+        } else {
+            auto& store = note_store();
+            const std::lock_guard<std::mutex> lock(store.mutex);
+            const auto found = store.texts.find(link.resource + "#" + link.fragment);
+            if (found == store.texts.end()) continue;
+            body = graphics::decode_utf8(found->second);
+        }
+        auto text = compose_note(marker, std::move(body));
+        if (text.empty()) continue;
+        refs.push_back(i);
+        texts.push_back(std::move(text));
+    }
+    auto& bodies = marks.bodies;
+    std::sort(bodies.begin(), bodies.end());
+    std::vector<std::pair<std::uint32_t, std::uint32_t>> merged;
+    for (const auto& body : bodies) {
+        if (!merged.empty() && body.first <= merged.back().second) merged.back().second = std::max(merged.back().second, body.second);
+        else merged.push_back(body);
+    }
+    bodies = std::move(merged);
+    for (std::size_t i = 0; i < refs.size(); ++i) {
+        const auto at = source.links[refs[i]].begin;
+        const auto body = std::upper_bound(bodies.begin(), bodies.end(), std::make_pair(at, UINT32_MAX));
+        if (body != bodies.begin() && at < std::prev(body)->second) continue;  // A reference inside a note.
+        marks.refs.push_back(refs[i]);
+        marks.texts.push_back(std::move(texts[i]));
+    }
+    return marks;
+}
+
+std::size_t readable_offset(const Chapter& source, std::size_t start, bool author) {
+    auto offset = visible_offset(source, start, author);
+    const auto& marks = source.notes;
+    if (!marks.ready || !marks.enabled || marks.bodies.empty()) return offset;
+    for (;;) {
+        const auto body = std::upper_bound(marks.bodies.begin(), marks.bodies.end(),
+            std::make_pair(static_cast<std::uint32_t>(std::min<std::size_t>(offset, UINT32_MAX)), UINT32_MAX));
+        if (body == marks.bodies.begin() || offset >= std::prev(body)->second) return offset;
+        offset = visible_offset(source, std::prev(body)->second, author);
+    }
 }
 std::size_t restore_readable_offset(const Chapter& source, std::size_t start) {
     const auto next = readable_offset(source, start, true);
@@ -303,7 +507,7 @@ graphics::Page plan_page_rows(graphics::Font& font, const Chapter& source, std::
         return plan_author_content(font, source, start, spec, collect, stop, fonts);
     }
     spec.starts_in_paragraph = source.starts_in_paragraph;
-    const bool styled = !source.images.empty() || std::any_of(source.blocks.begin(), source.blocks.end(),
+    const bool styled = !source.images.empty() || (source.notes.enabled && !source.notes.bodies.empty()) || std::any_of(source.blocks.begin(), source.blocks.end(),
         [](const TextBlock& block) { return block.kind == BlockKind::Heading; }) ||
         (!source.blocks.empty() && title_role(source, source.blocks.begin()) != TitleRole::None);
     const auto* soft_breaks = spec.txt_reflow && !source.txt_soft_breaks.empty() ? &source.txt_soft_breaks : nullptr;
@@ -420,10 +624,10 @@ int widow_orphan_cut(graphics::Font& font, const Chapter& source, const graphics
     return page.tail_top;
 }
 }
-graphics::Page plan_content(graphics::Font& font, const Chapter& source, std::size_t start,
-                            const graphics::LayoutSpec& spec, bool collect, const std::function<bool()>& stop,
-                            const graphics::AuthorFonts* fonts) {
-    start = readable_offset(source, start, spec.original_epub);
+namespace {
+graphics::Page plan_body(graphics::Font& font, const Chapter& source, std::size_t start,
+                         const graphics::LayoutSpec& spec, bool collect, const std::function<bool()>& stop,
+                         const graphics::AuthorFonts* fonts) {
     auto page = plan_page_rows(font, source, start, spec, collect, stop, fonts);
     if (page.error.empty() && page.end < source.text.size()) {
         if (const auto cut = widow_orphan_cut(font, source, page, spec, stop, fonts)) {
@@ -433,15 +637,125 @@ graphics::Page plan_content(graphics::Font& font, const Chapter& source, std::si
             if (kept.error.empty() && kept.end > start && kept.end == page.tail_start) page = std::move(kept);
         }
     }
+    return page;
+}
+struct NoteGeometry {
+    int font_px, line, rule_gap, gap, cap;
+    explicit NoteGeometry(const graphics::LayoutSpec& spec) :
+        font_px(std::max(16, spec.font_px * 3 / 4)), line(font_px * 27 / 20), rule_gap(font_px), gap(font_px / 3),
+        cap(spec.height / 3) {}
+};
+graphics::Page layout_note(graphics::Font& font, const std::u32string& text, const graphics::LayoutSpec& spec,
+                           const NoteGeometry& geometry, int top, int height, bool collect) {
+    graphics::LayoutSpec part = spec;
+    part.top = top;
+    part.height = height;
+    part.font_px = geometry.font_px;
+    part.line_height = geometry.line;
+    part.indent_chars = 0;
+    part.paragraph_gap = 0;
+    part.txt_reflow = false;
+    part.starts_in_paragraph = false;
+    const graphics::StyledLayout italic{0, 0, spec.justify ? graphics::TextAlign::Justify : graphics::TextAlign::Start,
+        [&](std::size_t) { return graphics::GlyphStyle{geometry.font_px, geometry.line, false, true}; }};
+    return graphics::layout_page(font, text, 0, part, collect, {}, &italic);
+}
+std::pair<std::size_t, std::size_t> notes_between(const Chapter& source, const ChapterNoteMarks& marks,
+                                                  std::size_t begin, std::size_t end) {
+    const auto at = [&](std::size_t offset) {
+        return static_cast<std::size_t>(std::lower_bound(marks.refs.begin(), marks.refs.end(), offset,
+            [&](std::uint32_t link, std::size_t value) { return source.links[link].begin < value; }) - marks.refs.begin());
+    };
+    return {at(begin), at(end)};
+}
+/** Height of the note area for references in [begin,end): rule, notes and gaps, at most a third of the page. */
+int note_area(graphics::Font& font, const Chapter& source, const ChapterNoteMarks& marks, std::size_t begin,
+              std::size_t end, const graphics::LayoutSpec& spec) {
+    const auto [first, last] = notes_between(source, marks, begin, end);
+    if (first == last) return 0;
+    const NoteGeometry geometry(spec);
+    int total = geometry.rule_gap;
+    for (auto i = first; i < last && total < geometry.cap; ++i) {
+        const auto note = layout_note(font, marks.texts[i], spec, geometry, 0, geometry.cap, false);
+        if (!note.error.empty()) return 0;
+        total += note.next_top + geometry.gap;
+    }
+    return std::min(total, geometry.cap);
+}
+void place_notes(graphics::Font& font, const Chapter& source, const ChapterNoteMarks& marks, graphics::Page& page,
+                 const graphics::LayoutSpec& spec, int area) {
+    const auto [first, last] = notes_between(source, marks, page.start, page.end);
+    const NoteGeometry geometry(spec);
+    const int bottom = spec.top + spec.height;
+    int y = bottom - area;
+    page.note_rule = y + geometry.rule_gap / 2;
+    y += geometry.rule_gap;
+    for (auto i = first; i < last && y + geometry.line <= bottom; ++i) {
+        graphics::Page::Note box;
+        box.top = y;
+        box.link = marks.refs[i];
+        auto note = layout_note(font, marks.texts[i], spec, geometry, y, bottom - y, true);
+        if (note.end < marks.texts[i].size()) {
+            // Cut: keep one line for the "tap to read on" label.
+            note = bottom - y >= 2 * geometry.line ?
+                layout_note(font, marks.texts[i], spec, geometry, y, bottom - y - geometry.line, true) : graphics::Page{};
+            box.label_top = note.lines.empty() ? y : note.next_top;
+            box.label_px = geometry.font_px;
+            box.bottom = box.label_top + geometry.line;
+        } else {
+            box.bottom = note.next_top;
+        }
+        page.note_glyphs.insert(page.note_glyphs.end(), note.glyphs.begin(), note.glyphs.end());
+        page.notes.push_back(box);
+        y = box.bottom + geometry.gap;
+        if (box.label_top >= 0) break;
+    }
+}
+}
+graphics::Page plan_content(graphics::Font& font, const Chapter& source, std::size_t start,
+                            const graphics::LayoutSpec& spec, bool collect, const std::function<bool()>& stop,
+                            const graphics::AuthorFonts* fonts) {
+    const auto& marks = chapter_notes(source, spec.page_notes);
+    start = readable_offset(source, start, spec.original_epub);
+    auto page = plan_body(font, source, start, spec, collect, stop, fonts);
+    auto body_spec = spec;
+    if (page.error.empty() && !marks.refs.empty()) {
+        if (const int area = note_area(font, source, marks, page.start, page.end, spec)) {
+            const auto shrink = [&](int reserve, graphics::Page& out) {
+                auto shorter = spec;
+                shorter.height -= reserve;
+                out = plan_body(font, source, start, shorter, collect, stop, fonts);
+                return out.error.empty() && out.end > start;
+            };
+            graphics::Page again;
+            if (shrink(area, again)) {
+                int final_area = note_area(font, source, marks, again.start, again.end, spec);
+                // A long note pushed its own reference off the page: keep one cut line of it instead.
+                const NoteGeometry geometry(spec);
+                const int minimal = geometry.rule_gap + 2 * geometry.line;
+                graphics::Page cut;
+                if (!final_area && minimal < area && shrink(minimal, cut) &&
+                    note_area(font, source, marks, cut.start, cut.end, spec)) {
+                    again = std::move(cut);
+                    final_area = std::min(minimal, note_area(font, source, marks, again.start, again.end, spec));
+                }
+                page = std::move(again);
+                body_spec.height = spec.height - final_area;
+                if (collect && final_area) place_notes(font, source, marks, page, spec, final_area);
+            }
+        }
+    }
     if (spec.original_epub) page.weight_adjustment = spec.original_weight_adjustment;
     if (collect && page.error.empty() && readable_offset(source, page.end, spec.original_epub) < source.text.size())
-        spread_bottom_slack(page, spec);
+        spread_bottom_slack(page, body_spec);
     return page;
 }
 namespace {
 graphics::AuthorFonts prepare_embedded_fonts_with_cache(const FileStore& store, EpubDocument& document, const Chapter& chapter,
     bool& stable, const std::function<bool()>& stop, PaginationFontCache* pagination_cache) {
     stable = true;
+    // Fork (B3): every chapter load prepares its fonts here; footnote files are read at the same point.
+    prepare_page_notes(document, chapter, stop);
     if (chapter.author_fonts.empty()) return {};
     const StageTimer timer{"epub_font_prepare", 0};
     unsigned used = 0;

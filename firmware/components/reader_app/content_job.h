@@ -66,6 +66,10 @@ inline constexpr int kLibraryCoverWidth = 184, kLibraryCoverHeight = 250;
 inline constexpr auto kLockScreenPrepareBudget = std::chrono::seconds(20);
 std::size_t readable_offset(const Chapter& source, std::size_t start, bool author = false);
 std::size_t restore_readable_offset(const Chapter& source, std::size_t start);
+/** Fork (B3): reads footnote files referenced by a chapter once per book, for page-bottom notes. */
+void prepare_page_notes(EpubDocument& document, const Chapter& chapter, const std::function<bool()>& stop = {});
+/** Fork (B3): the chapter's footnote references, cached on the chapter. */
+const ChapterNoteMarks& chapter_notes(const Chapter& source, bool enabled);
 const DocumentImage* image_at(const Chapter& source, std::size_t start);
 graphics::Page plan_content(graphics::Font& font, const Chapter& source, std::size_t start,
                             const graphics::LayoutSpec& spec, bool collect,

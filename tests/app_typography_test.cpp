@@ -330,7 +330,7 @@ static void original_epub_test(const fs::path& root, const fs::path& fixtures, c
     const auto pages = root / "PicoPage/cache/pages-original";
     const auto cache = fs::directory_iterator(pages)->path();
     auto old_pages = read(cache);
-    const std::string current_revision = ":original-pagination-v8\n";
+    const std::string current_revision = ":original-pagination-v9\n";
     assert(old_pages.find(current_revision) != std::string::npos);
     old_pages.replace(old_pages.find(current_revision), current_revision.size(), ":original-pagination-v6\n");
     old_pages.resize(old_pages.size() - 32);

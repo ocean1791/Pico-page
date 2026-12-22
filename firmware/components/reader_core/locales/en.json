@@ -1549,5 +1549,8 @@
   "星期四": "Thursday",
   "星期五": "Friday",
   "星期六": "Saturday",
-  "星期日": "Sunday"
+  "星期日": "Sunday",
+  "页底注释": "Footnotes at page bottom",
+  "点按继续阅读 ›": "Tap to read more ›",
+  "点按任意处关闭": "Tap anywhere to close"
 }

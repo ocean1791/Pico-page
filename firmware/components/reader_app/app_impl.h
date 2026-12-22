@@ -182,6 +182,7 @@ enum Control {
     BookmarkToggle,
     ContentsToc,
     ContentsBookmarks,
+    PageNotesToggle,
     EntryBase = 128,
     TocBase = 1000,
     TocToggleBase = 10000,
@@ -391,7 +392,7 @@ struct ReaderApp::Impl final : DisplayBackend {
                a.indent_chars == b.indent_chars && a.paragraph_gap == b.paragraph_gap && a.justify == b.justify &&
                a.original_weight_adjustment == b.original_weight_adjustment &&
                a.original_epub == b.original_epub && a.txt_reflow == b.txt_reflow &&
-               a.bleed_to_screen_top == b.bleed_to_screen_top;
+               a.bleed_to_screen_top == b.bleed_to_screen_top && a.page_notes == b.page_notes;
     }
     static bool body_cache_room() {
 #ifdef ESP_PLATFORM
@@ -1942,7 +1943,7 @@ struct ReaderApp::Impl final : DisplayBackend {
         const auto &applied = edit_snapshot.config.settings;
         return reset_overrides || draft.original_epub != applied.original_epub || draft.txt_reflow != applied.txt_reflow ||
             draft.original_weight_adjustment != applied.original_weight_adjustment || draft.justify != applied.justify ||
-            draft.fullscreen_reading != applied.fullscreen_reading || draft.font != applied.font || draft.font_weight != applied.font_weight || draft.font_size_px != applied.font_size_px ||
+            draft.fullscreen_reading != applied.fullscreen_reading || draft.page_notes != applied.page_notes || draft.font != applied.font || draft.font_weight != applied.font_weight || draft.font_size_px != applied.font_size_px ||
             draft.line_height != applied.line_height || draft.margin_x_px != applied.margin_x_px ||
             draft.paragraph_gap_lines != applied.paragraph_gap_lines || draft.indent_chars != applied.indent_chars;
     }
@@ -2148,6 +2149,7 @@ struct ReaderApp::Impl final : DisplayBackend {
         spec.justify = !spec.original_epub && cfg.justify;
         spec.limit_english_justification = spec.justify;
         spec.txt_reflow = cfg.txt_reflow && txt_name(book_path);
+        spec.page_notes = cfg.page_notes && !txt_name(book_path);
         body.set_pixel_size(spec.font_px);
         spec.indent_chars = cfg.indent_chars;
         spec.paragraph_gap = static_cast<int>(
@@ -2518,11 +2520,12 @@ struct ReaderApp::Impl final : DisplayBackend {
                       spec.left, spec.top, spec.width, spec.height, spec.font_px, spec.line_height,
                       spec.indent_chars, spec.paragraph_gap, spec.bleed_to_screen_top, spec.txt_reflow, spine.size());
         pages_name = page_index_cache_name();
-        const auto revision = spec.original_epub ? ":original-pagination-v8\n" :
-            txt_name(book_path) ? ":txt-pagination-v8\n" : ":pagination-v8\n";
+        const auto revision = spec.original_epub ? ":original-pagination-v9\n" :
+            txt_name(book_path) ? ":txt-pagination-v8\n" : ":pagination-v9\n";
         pages_header = std::string(kPageIndexSignature) + revision_for(book_path, document.metadata()) + revision + book_path + "\n" + font_file + "\n" + geometry +
             document.metadata().book_id + "\n" + font_identity + "\n";
         if (spec.justify) pages_header += "justify\n";
+        if (spec.page_notes) pages_header += "page-notes\n";
         if (async_content) { pages_cache_pending = true; return; }
         if (auto cached = read_page_cache(store, pages_name, pages_header, spine)) adopt_pages(std::move(*cached));
     }
@@ -2704,6 +2707,14 @@ struct ReaderApp::Impl final : DisplayBackend {
     }
     bool draw_page_content(const graphics::Page& planned, const graphics::LayoutSpec& spec, bool progressive = false,
                            const graphics::AuthorFonts* fonts = nullptr);
+    // Fork (B3): page-bottom footnotes and the note card opened by tapping a note or its reference.
+    bool render_text(const graphics::Page& planned, const graphics::AuthorFonts* fonts, const graphics::LayoutSpec& spec);
+    static constexpr const char* kNotePopupFrame = "note-popup";
+    bool note_popup = false;
+    std::optional<graphics::Canvas> note_return_canvas;
+    bool open_note_popup(std::size_t link);
+    void close_note_popup(bool present);
+    void drop_note_popup() { note_popup = false; note_return_canvas.reset(); }
     bool body_reusable(std::size_t start, const graphics::LayoutSpec& spec) const {
         return body_canvas && start == page.start && same_layout(body_spec, spec);
     }
