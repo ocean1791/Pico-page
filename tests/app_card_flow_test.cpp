@@ -367,6 +367,46 @@ void card_errors_and_images(const Context& ctx) {
         assert(second.glyphs.back().index > second.images.front().begin);
         assert(plan_content(font, content, first.end, spec, false).end == second.end);
     }
+    {
+        // Fork (D2): no page ends with a paragraph's first line alone, and no page starts with a
+        // paragraph's last line alone; counting and drawing agree.
+        Chapter content;
+        graphics::Font font;
+        graphics::LayoutSpec spec;
+        assert(font.open(ctx.font));
+        const std::u32string words = U"Mot hai ba bon nam sau bay tam chin muoi ";
+        for (int i = 0; i < 160; ++i) {
+            const auto begin = static_cast<std::uint32_t>(content.text.size());
+            for (int w = 0; w < 6 + (i * 7) % 23; ++w) content.text += words.substr((w * 4) % 36, 4);
+            content.blocks.push_back({begin, static_cast<std::uint32_t>(content.text.size())});
+            content.text += U'\n';
+        }
+        TextRun all; all.end = static_cast<std::uint32_t>(content.text.size()); content.runs.push_back(all);
+        const auto paragraph_start = [&](std::size_t at) { return at == 0 || content.text[at - 1] == U'\n'; };
+        std::size_t start = 0, pages = 0, short_pages = 0;
+        while (start < content.text.size() && pages < 400) {
+            const auto page = plan_content(font, content, start, spec, true);
+            assert(page.error.empty() && page.end > start && !page.lines.empty());
+            assert(plan_content(font, content, start, spec, false).end == page.end);
+            if (page.end < content.text.size()) {
+                const auto& last = page.lines.back();
+                const bool ends_paragraph = content.text[page.end - 1] == U'\n';
+                assert(ends_paragraph || !paragraph_start(last.start) || page.lines.size() == 1);
+                if (page.next_top + spec.line_height <= spec.top + spec.height) ++short_pages;
+                const auto next = plan_content(font, content, page.end, spec, true);
+                std::size_t tail_lines = 0;
+                for (auto line = page.lines.rbegin(); line != page.lines.rend(); ++line) {
+                    ++tail_lines;
+                    if (paragraph_start(line->start)) break;
+                }
+                if (!ends_paragraph && next.lines.size() > 1)
+                    assert(!paragraph_start(next.lines[1].start) || tail_lines < 3);
+            }
+            start = page.end;
+            ++pages;
+        }
+        assert(pages > 5 && short_pages > 0);
+    }
     ReadingRecord image_record, after_image;
     {
         use_unified_footer_layout(card);

@@ -219,6 +219,14 @@ struct Page {
     std::vector<PositionedGlyph> glyphs;
     std::vector<ImageBox> images;
     std::string error;
+    // Fork: the last text line, recorded even when glyphs are not collected (widow/orphan control).
+    // tail_top < 0 means the page does not end with a body text line.
+    std::size_t tail_start = 0;
+    int tail_top = -1;
+    int tail_height = 0;
+    int tail_paragraph_lines = 0;     // Lines of the tail line's paragraph on this page.
+    bool tail_paragraph_start = false;  // That paragraph starts on this page.
+    bool tail_paragraph_end = false;    // The tail line ends its paragraph.
 };
 
 struct SelectionBox { int x, y, width, height; };

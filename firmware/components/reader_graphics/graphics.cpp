@@ -1244,6 +1244,8 @@ Page layout_page(Font& font, std::u32string_view text, std::size_t start, const 
     };
     std::size_t cursor = start;
     int top = spec.top;
+    int paragraph_lines = 0;
+    bool paragraph_started = false;
     const auto none = text.size();
     while (cursor < text.size() && top + (styles ? 1 : spec.line_height) <= spec.top + spec.height) {
         if (stop && stop()) { page.error = "Layout cancelled"; break; }
@@ -1425,10 +1427,19 @@ Page layout_page(Font& font, std::u32string_view text, std::size_t start, const 
             }
             page.lines.push_back({cursor, end, top, baseline, top + height});
         }
+        if (paragraph_start) { paragraph_lines = 0; paragraph_started = true; }
+        ++paragraph_lines;
+        page.tail_start = cursor;
+        page.tail_top = top;
+        page.tail_height = height;
+        page.tail_paragraph_lines = paragraph_lines;
+        page.tail_paragraph_start = paragraph_started;
+        page.tail_paragraph_end = newline || end == text.size();
+        if (page.tail_paragraph_end) { paragraph_lines = 0; paragraph_started = false; }
         cursor = end;
         top += height + (newline ? spec.paragraph_gap : 0);
     }
-    if (!page.error.empty()) { page.lines.clear(); page.glyphs.clear(); return page; }
+    if (!page.error.empty()) { page.lines.clear(); page.glyphs.clear(); page.tail_top = -1; return page; }
     page.end = cursor;
     page.next_top = top;
     return page;

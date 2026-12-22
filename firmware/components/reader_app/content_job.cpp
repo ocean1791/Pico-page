@@ -78,6 +78,15 @@ const DocumentImage* image_at(const Chapter& source, std::size_t start) {
     return nullptr;
 }
 namespace {
+// Fork: carries a section's last body line into the page (widow/orphan control).
+void take_tail(graphics::Page& page, const graphics::Page& section, bool body) {
+    page.tail_start = section.tail_start;
+    page.tail_top = body ? section.tail_top : -1;
+    page.tail_height = section.tail_height;
+    page.tail_paragraph_lines = section.tail_paragraph_lines;
+    page.tail_paragraph_start = section.tail_paragraph_start;
+    page.tail_paragraph_end = section.tail_paragraph_end;
+}
 int css_pixels(float value, float scale, int lower, int upper) {
     return static_cast<int>(std::lround(std::clamp(value * scale, static_cast<float>(lower), static_cast<float>(upper))));
 }
@@ -146,6 +155,7 @@ graphics::Page plan_author_content(graphics::Font& font, const Chapter& source, 
             if (collect) page.images.push_back({image->begin, x, box_top, width,
                                                std::min(height, box_height), image->resource});
             page.end = image->end;
+            page.tail_top = -1;
             top = box_top + std::min(height, box_height);
         } else {
             const auto maximum_font = std::min(part.width / 2, 128);
@@ -200,6 +210,7 @@ graphics::Page plan_author_content(graphics::Font& font, const Chapter& source, 
             page.lines.insert(page.lines.end(), section.lines.begin(), section.lines.end());
             page.glyphs.insert(page.glyphs.end(), section.glyphs.begin(), section.glyphs.end());
             page.end = section.end;
+            take_tail(page, section, block->kind == BlockKind::Paragraph || block->kind == BlockKind::ListItem);
             top = section.next_top;
             if (!complete) break;
         }
@@ -319,6 +330,7 @@ graphics::Page plan_page_rows(graphics::Font& font, const Chapter& source, std::
                                                  std::min(height, bottom - top), image->resource});
             top += std::min(height, bottom - top) + gap;
             page.end = image->end;
+            page.tail_top = -1;
             cursor = readable_offset(source, image->end);
             continue;
         }
@@ -362,6 +374,7 @@ graphics::Page plan_page_rows(graphics::Font& font, const Chapter& source, std::
         page.lines.insert(page.lines.end(), section.lines.begin(), section.lines.end());
         page.glyphs.insert(page.glyphs.end(), section.glyphs.begin(), section.glyphs.end());
         page.end = section.end;
+        take_tail(page, section, !centered);
         top = section.next_top;
         if (!complete) break;
         top += after;
@@ -372,11 +385,54 @@ graphics::Page plan_page_rows(graphics::Font& font, const Chapter& source, std::
 }
 }
 
+namespace {
+bool images_between(const Chapter& source, std::size_t begin, std::size_t end) {
+    for (const auto& image : source.images)
+        if (image.begin < end && image.end > begin) return true;
+    return false;
+}
+std::size_t paragraph_end(const Chapter& source, std::size_t offset) {
+    std::size_t end = source.text.size();
+    const auto block = std::lower_bound(source.blocks.begin(), source.blocks.end(), offset,
+        [](const TextBlock& item, std::size_t at) { return item.end <= at; });
+    if (block != source.blocks.end() && block->begin <= offset) end = std::min<std::size_t>(end, block->end);
+    for (auto i = offset; i < end && i < offset + 4096; ++i)
+        if (source.text[i] == U'\n' || source.text[i] == U'\r') return i;
+    return end;
+}
+// Fork (D2): widow/orphan control. Returns the y at which the page should stop instead, or 0.
+// Orphan: a paragraph's first line alone at the page bottom moves to the next page.
+// Widow: when only a paragraph's last line would start the next page, one more line goes with it.
+int widow_orphan_cut(graphics::Font& font, const Chapter& source, const graphics::Page& page,
+                     const graphics::LayoutSpec& spec, const std::function<bool()>& stop,
+                     const graphics::AuthorFonts* fonts) {
+    if (page.tail_top <= spec.top || page.tail_paragraph_end || page.tail_start <= page.start) return 0;
+    if (images_between(source, page.start, page.end)) return 0;
+    if (page.tail_paragraph_lines == 1 && page.tail_paragraph_start) return page.tail_top;
+    if (page.tail_paragraph_lines < 3) return 0;
+    const auto finish = paragraph_end(source, page.end);
+    if (finish <= page.end) return 0;
+    auto one_line = spec;
+    one_line.height = page.tail_height;
+    const auto next = plan_page_rows(font, source, readable_offset(source, page.end, spec.original_epub),
+                                     one_line, false, stop, fonts);
+    if (!next.error.empty() || next.end < finish) return 0;
+    return page.tail_top;
+}
+}
 graphics::Page plan_content(graphics::Font& font, const Chapter& source, std::size_t start,
                             const graphics::LayoutSpec& spec, bool collect, const std::function<bool()>& stop,
                             const graphics::AuthorFonts* fonts) {
     start = readable_offset(source, start, spec.original_epub);
     auto page = plan_page_rows(font, source, start, spec, collect, stop, fonts);
+    if (page.error.empty() && page.end < source.text.size()) {
+        if (const auto cut = widow_orphan_cut(font, source, page, spec, stop, fonts)) {
+            auto shorter = spec;
+            shorter.height = cut - spec.top;
+            auto kept = plan_page_rows(font, source, start, shorter, collect, stop, fonts);
+            if (kept.error.empty() && kept.end > start && kept.end == page.tail_start) page = std::move(kept);
+        }
+    }
     if (spec.original_epub) page.weight_adjustment = spec.original_weight_adjustment;
     if (collect && page.error.empty() && readable_offset(source, page.end, spec.original_epub) < source.text.size())
         spread_bottom_slack(page, spec);
