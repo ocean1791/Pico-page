@@ -6,6 +6,7 @@
 - Book-style chapter openings: the title starts about a fifth down the page, with more space before the first paragraph.
 - The first paragraph of a chapter and the paragraph after a scene break (* * *) are not indented.
 - Quotes, periods and commas at line edges hang slightly into the margin for straighter text edges.
+- A date line under a chapter title, such as "(1-4.6.1666)", is centred with the title.
 - Books with several chapters in one file: each chapter listed in the table of contents starts a new page.
 - Aa menu: Compact / Balanced / Airy presets; new "Chapter title font" (same as body, Literata or a font on the card).
 - Reader top bar: bookmark icon without label, larger, 3 px outline.

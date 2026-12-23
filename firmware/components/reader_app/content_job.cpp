@@ -530,12 +530,15 @@ bool short_title_text(const std::u32string& text, const TextBlock& block) {
     if (last == U',' || last == U';' || last == U':') return false;
     if (last == U'.' && length > 14) return false;  // a sentence rather than "Chương I."
     // Only Latin-script titles (Vietnamese, English); CJK books keep upstream behaviour.
-    bool latin = false;
+    bool latin = false, digit = false, other = false;
     for (auto i = begin; i < end && !latin; ++i) {
         const char32_t c = text[i];
         latin = (c >= U'A' && c <= U'Z') || (c >= U'a' && c <= U'z') || (c >= 0xC0 && c <= 0x24F) || (c >= 0x1E00 && c <= 0x1EFF);
+        digit = digit || (c >= U'0' && c <= U'9');
+        other = other || c >= 0x2E80;
     }
-    return latin;
+    // Fork: a date line such as "(1-4.6.1666)" or "480 Tr.CN" under a title belongs to the title group.
+    return latin || (digit && !other && length <= 32);
 }
 TitleRole title_role(const Chapter& source, std::vector<TextBlock>::const_iterator target) {
     // EPUB only: TXT chapters have no resource and use their own heading detection.
