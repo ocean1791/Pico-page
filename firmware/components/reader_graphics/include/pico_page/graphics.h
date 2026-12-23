@@ -167,6 +167,8 @@ Font& font_for_slot(Font& body, const AuthorFonts* fonts, std::uint8_t slot);
 enum class Hyphenation : std::uint8_t { None, Manual, Auto };
 
 struct LayoutSpec {
+    std::string heading_font;  // Fork: chapter-title font key, compared so a changed font never reuses an old page.
+    int opening_drop = 0;  // Fork: space above a chapter's opening title; 0 means a fifth of the height.
     int left = 36;
     int top = 64;
     int width = 612;

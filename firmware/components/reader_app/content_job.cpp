@@ -337,7 +337,7 @@ bool toc_break(const Chapter& source, const TextBlock& block) {
     return at != breaks.end() && *at < block.end;
 }
 // Fork (B1): a chapter's opening title starts about a fifth of the text area down, as in a printed book.
-int chapter_drop(const graphics::LayoutSpec& spec) { return spec.height / 5; }
+int chapter_drop(const graphics::LayoutSpec& spec) { return std::min(spec.opening_drop ? spec.opening_drop : spec.height / 5, spec.height / 2); }
 int css_pixels(float value, float scale, int lower, int upper) {
     return static_cast<int>(std::lround(std::clamp(value * scale, static_cast<float>(lower), static_cast<float>(upper))));
 }
@@ -665,6 +665,17 @@ graphics::Page plan_page_rows(graphics::Font& font, const Chapter& source, std::
     const int bottom = spec.top + spec.height;
     std::size_t cursor = start;
     bool opened_chapter = false;
+    // Fork: the page as it was before a chapter label, restored when the title below the label does not fit.
+    struct BeforeLabel { bool active = false; std::size_t lines = 0, glyphs = 0; graphics::Page tail; int top = 0; } before_label;
+    std::size_t labelled_title = 0;
+    const auto title_moved = [&](std::size_t at) {
+        if (!before_label.active || at != labelled_title) return;
+        page.lines.resize(before_label.lines);
+        page.glyphs.resize(before_label.glyphs);
+        page.end = before_label.tail.end;
+        take_tail(page, before_label.tail, true);
+        top = before_label.top;
+    };
     while (cursor < source.text.size() && top < bottom) {
         if (stop && stop()) { page.error = "Layout cancelled"; break; }
         const auto block = std::lower_bound(source.blocks.begin(), source.blocks.end(), cursor,
@@ -703,17 +714,18 @@ graphics::Page plan_page_rows(graphics::Font& font, const Chapter& source, std::
         if (opening) top += chapter_drop(spec);
         const int before = centered && top > spec.top && !opening ? spec.font_px / 2 : 0;
         if (opening) opened_chapter = true;
-        if (top + before + part.line_height > bottom && page.end > page.start) break;
+        if (top + before + part.line_height > bottom && page.end > page.start) { title_moved(cursor); break; }
         part.top = top + before;
         part.height = bottom - part.top;
         // Fork: a "Chương 1:" label goes on its own smaller line above the chapter name.
         std::size_t section_end = block->end, title_start = 0;
         bool label = false;
-        if (heading && cursor <= block->begin + 4) {
-            if (const auto split = chapter_label_split(source.text, *block, title_start)) {
+        if (heading) {
+            const auto split = chapter_label_split(source.text, *block, title_start);
+            if (split && cursor <= block->begin + 4) {
                 section_end = split; label = true;
                 part.font_px = spec.font_px; part.line_height = spec.line_height;
-            }
+            } else if (split && cursor >= split && cursor < title_start) cursor = title_start;  // never show the separator
         }
         // Fork: centre heading lines.
         graphics::GlyphStyle title_style{part.font_px, part.line_height, heading && !label};
@@ -736,7 +748,14 @@ graphics::Page plan_page_rows(graphics::Font& font, const Chapter& source, std::
                                    : spec.paragraph_gap;
         if (centered && page.end > page.start &&
             (!complete || (std::next(block) != source.blocks.end() &&
-                           section.next_top + after + spec.line_height > bottom))) break;
+                           section.next_top + after + spec.line_height > bottom))) { title_moved(cursor); break; }
+        if (label) {
+            before_label.active = page.end > page.start;
+            before_label.lines = page.lines.size(); before_label.glyphs = page.glyphs.size();
+            before_label.tail.end = page.end; before_label.top = top;
+            take_tail(before_label.tail, page, true);
+            labelled_title = title_start;
+        }
         if (heading && !label) for (auto& glyph : section.glyphs) glyph.bold = true;
         page.lines.insert(page.lines.end(), section.lines.begin(), section.lines.end());
         page.glyphs.insert(page.glyphs.end(), section.glyphs.begin(), section.glyphs.end());
@@ -1505,6 +1524,8 @@ void ContentJob::run() {
         if (!result.author_fonts_stable) { result.error = "Embedded fonts temporarily unavailable for page counting"; return; }
         session->loaded = true; session->chapter_index = request.chapter; session->part = request.part;
     }
+    // Fork: a kept session may still hold the previous chapter-title font.
+    if (session->author_fonts.heading_key != request.layout.heading_font) refresh_heading_face(session->author_fonts);
     while (!stop()) {
         const auto start = readable_offset(source, result.offset, request.layout.original_epub);
         if (start >= source.text.size()) {

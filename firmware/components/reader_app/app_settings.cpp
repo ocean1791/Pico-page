@@ -73,28 +73,31 @@ void ReaderApp::Impl::draw_font_picker() {
     canvas.fill_rect(0, 500, 684, 716, 15);
     canvas.line(0, 500, 683, 500, 1, 2);
     text(tr("预览 · 尚未应用"), 36, 514, 24, 350, 3);
-    const auto label = font_name(draft.font);
+    const auto choices = picker_fonts();
+    const auto& chosen = heading_picker ? draft.heading_font : draft.font;
+    const auto& applied = heading_picker ? edit_snapshot.config.settings.heading_font : edit_snapshot.config.settings.font;
+    const auto label = heading_picker ? heading_font_name(chosen) : font_name(chosen);
     const auto width = std::min(220, text_width(label, 24));
     text(label, 648 - width, 514, 24, width, 3);
     canvas.line(0, 550, 683, 550, 1, 2);
-    text(tr("选择字体"), 36, 576, 32, 350, 1, true);
-    const auto count = trf("共 {count} 款", {{"count", std::to_string(fonts.size())}});
+    text(tr(heading_picker ? "章节标题字体" : "选择字体"), 36, 576, 32, 350, 1, true);
+    const auto count = trf("共 {count} 款", {{"count", std::to_string(choices.size())}});
     text(count, 648 - text_width(count, 24), 582, 24, 220);
-    const auto pages = std::max<std::size_t>(1, (fonts.size() + fonts_per_screen - 1) / fonts_per_screen);
+    const auto pages = std::max<std::size_t>(1, (choices.size() + fonts_per_screen - 1) / fonts_per_screen);
     font_picker_page = std::min(font_picker_page, pages - 1);
     for (std::size_t row = 0; row < fonts_per_screen; ++row) {
         const auto index = font_picker_page * fonts_per_screen + row;
-        if (index >= fonts.size()) break;
+        if (index >= choices.size()) break;
         const int y = 624 + static_cast<int>(row) * 90;
-        const auto& path = fonts[index];
-        const bool current = path == edit_snapshot.config.settings.font;
-        auto name = font_name(path);
-        if (name != basename(path)) {
+        const auto& path = choices[index];
+        const bool current = path == applied;
+        auto name = heading_picker ? heading_font_name(path) : font_name(path);
+        if (path.find('/') != std::string::npos && name != basename(path)) {
             if (path.find("-Light.") != std::string::npos) name += tr(" · 细");
             else if (path.find("-Medium.") != std::string::npos) name += tr(" · 中粗");
             else if (path.find("-Bold.") != std::string::npos) name += tr(" · 粗");
         }
-        file_choice(FontEntryBase + static_cast<int>(index), name, "", y, path == draft.font, current ? tr("当前使用") : nullptr);
+        file_choice(FontEntryBase + static_cast<int>(index), name, "", y, path == chosen, current ? tr("当前使用") : nullptr);
     }
     constexpr int pagination_top = 1008, pagination_height = 88, page_number_size = 24;
     const int page_number_top = top_for_middle(ui, page_number_size, pagination_top + pagination_height / 2);
@@ -112,10 +115,10 @@ void ReaderApp::Impl::font_picker_control(int id) {
     if (id == FontCancel || id == Back) cancel_font_picker();
     else if (id == FontAccept) {
         if (font_fallback || weight_unavailable) return;
-        font_picker_open = false;
+        font_picker_open = heading_picker = false;
         draw_typography();
     } else if (id == Prev || id == Next) {
-        const auto pages = (fonts.size() + fonts_per_screen - 1) / fonts_per_screen;
+        const auto pages = (picker_fonts().size() + fonts_per_screen - 1) / fonts_per_screen;
         if (id == Prev && font_picker_page) --font_picker_page;
         else if (id == Next && font_picker_page + 1 < pages) ++font_picker_page;
         else return;
@@ -123,9 +126,11 @@ void ReaderApp::Impl::font_picker_control(int id) {
         draw_font_picker();
     } else if (id >= FontEntryBase && id < FontAccept) {
         const auto index = static_cast<std::size_t>(id - FontEntryBase);
-        if (index >= fonts.size() || draft.font == fonts[index]) return;
-        draft.font = fonts[index];
-        draft.font_weight = "regular";
+        const auto choices = picker_fonts();
+        auto& target = heading_picker ? draft.heading_font : draft.font;
+        if (index >= choices.size() || target == choices[index]) return;
+        target = choices[index];
+        if (!heading_picker) draft.font_weight = "regular";
         reset_overrides = false;
         draw_typography();
     } else return;
@@ -195,6 +200,12 @@ void ReaderApp::Impl::draw_typography(bool prepare_images) {
     const bool preview_ready = !mode_changed || typography_preview.has_value();
     const Chapter& source = typography_preview && mode_changed ? typography_preview->chapter : chapter;
     auto start = mode_changed ? typography_preview_offset : offset;
+    if (preview_ready && font_picker_open && heading_picker) {
+        // Fork: show the chapter opening, otherwise a new title font has nothing to appear on.
+        std::size_t opening = 0;
+        for (const auto offset : source.toc_breaks) if (offset <= start) opening = std::max<std::size_t>(opening, offset);
+        start = pico_page::readable_offset(source, opening, spec.original_epub);
+    }
     if (preview_ready && spec.original_epub) start = restore_readable_offset(source, start);
     const bool reuse_body = !mode_changed && body_reusable(start, spec);
     const auto preview = reuse_body ? page : !preview_ready ? graphics::Page{} : plan_page(source, start, spec);

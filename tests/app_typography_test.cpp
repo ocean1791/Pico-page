@@ -334,7 +334,7 @@ static void original_epub_test(const fs::path& root, const fs::path& fixtures, c
     const auto pages = root / "PicoPage/cache/pages-original";
     const auto cache = fs::directory_iterator(pages)->path();
     auto old_pages = read(cache);
-    const std::string current_revision = ":original-pagination-v10\n";
+    const std::string current_revision = ":original-pagination-v11\n";
     assert(old_pages.find(current_revision) != std::string::npos);
     old_pages.replace(old_pages.find(current_revision), current_revision.size(), ":original-pagination-v6\n");
     old_pages.resize(old_pages.size() - 32);
@@ -890,6 +890,134 @@ static void layout_review_test(const fs::path& root, const fs::path& fixtures, c
 }
 
 
+// Fork: a "Chương N" label never ends a page without its title, and its separator is never shown.
+static void chapter_label_pages_test(const fs::path& font) {
+    graphics::Font body;
+    assert(body.open(font.string()));
+    unsigned labels = 0;
+    for (int paragraphs = 1; paragraphs < 9; ++paragraphs) for (int size = 20; size <= 40; size += 2) {
+        Chapter chapter;
+        chapter.resource = "chapter.xhtml";
+        std::vector<std::pair<std::size_t, std::size_t>> gaps;  // separators between a label and its title
+        const auto block = [&](const std::u32string& text, BlockKind kind) {
+            const auto begin = static_cast<std::uint32_t>(chapter.text.size());
+            chapter.text += text;
+            chapter.blocks.push_back({begin, static_cast<std::uint32_t>(chapter.text.size()), kind});
+            TextRun run;
+            run.begin = begin; run.end = static_cast<std::uint32_t>(chapter.text.size());
+            chapter.runs.push_back(run);
+            chapter.text += U"\n";
+        };
+        for (int n = 0; n < 12; ++n) {
+            const auto begin = chapter.text.size();
+            gaps.emplace_back(begin + 8, begin + 10);
+            block(U"Chương 1: A long chapter name that needs more than one line at most sizes", BlockKind::Heading);
+            for (int i = 0; i < paragraphs; ++i)
+                block(U"Plain text of a paragraph that runs over a few lines of the page and then stops here.", BlockKind::Paragraph);
+        }
+        graphics::LayoutSpec spec;
+        spec.font_px = size; spec.line_height = size * 8 / 5; spec.paragraph_gap = size / 3;
+        for (std::size_t start = 0; start < chapter.text.size();) {
+            const auto page = plan_content(body, chapter, start, spec, true);
+            assert(page.error.empty() && page.end > start);
+            for (const auto& [separator, title] : gaps) {
+                assert(page.end != separator);
+                for (const auto& line : page.lines) {
+                    assert(line.start < separator || line.start >= title);
+                    labels += line.end == separator;
+                }
+            }
+            const auto counted = plan_content(body, chapter, start, spec, false);
+            assert(counted.end == page.end);
+            start = page.end;
+            while (start < chapter.text.size() && chapter.text[start] == U'\n') ++start;
+        }
+    }
+    assert(labels > 100);
+}
+
+// Fork: every control of the paged typography sheet, tapped the way a reader taps it, with other books in the library.
+// Preset and title-font ids once overlapped the library entry range, so a tap opened another book.
+static void typography_sheet_controls_test(const fs::path& root, const fs::path& fixtures, const fs::path& font, bool async) {
+    fs::create_directories(root / "Books"); fs::create_directories(root / "Fonts");
+    for (const auto* name : {"a", "b", "c", "d", "e", "f"})
+        fs::copy_file(fixtures / "valid.epub", root / "Books" / (std::string(name) + ".epub"));
+    fs::copy_file(font, root / "Fonts/LXGWWenKai-Regular.ttf");
+    for (const auto* name : {"0.ttf", "1.ttf", "2.ttf", "3.ttf"})
+        fs::create_hard_link(root / "Fonts/LXGWWenKai-Regular.ttf", root / "Fonts" / name);
+    write(root / "PicoPage/settings.toml",
+          "schema_version = 1\n[system]\nlanguage = \"vi\"\nui_font = \"serif\"\n[onboarding]\ndone = true\n[library]\nflat = true\n"
+          "[reader]\nfullscreen_reading=false\noriginal_epub=false\n");
+    const std::string book = "Books/e.epub";
+    FileStore store(root.string());
+    ReaderApp app(root.string(), "typography-sheet", true, async); Driver d{app};
+    assert(app.initialize()); d.present();
+    opened(app, book); d.present(); d.complete_content();
+    const auto saved = app.saved_record();
+    const auto open_sheet = [&] {
+        d.tap(342, 500); d.present(); assert(app.view() == View::Tools);
+        d.tap(85, 1150); d.present(); d.complete_content();
+        assert(app.view() == View::Typography);
+    };
+    const auto same_book = [&] {
+        assert(store.load_settings(book).settings.original_epub == false);
+        for (const auto* other : {"a", "b", "c", "d", "f"})
+            assert(!fs::exists(root / "Books" / (std::string(other) + ".epub.picopage")));
+    };
+    const auto settle = [&] { if (app.pending_frame()) d.present(); d.complete_content(); };
+    constexpr int preset_y = 675, title_font_y = 675, next_page_x = 550, pager_y = 1088, apply_x = 540, apply_y = 1160;
+    struct Preset { int x, size; double line, gap; int margin; };
+    for (const auto& preset : {Preset{140, 23, 1.45, .2, 12}, Preset{342, 25, 1.6, .4, 18}, Preset{560, 28, 1.65, .6, 28}}) {
+        open_sheet();
+        d.tap(preset.x, preset_y); settle();
+        assert(app.view() == View::Typography);
+        d.tap(apply_x, apply_y); settle();
+        assert(app.view() == View::Reading && app.saved_record()->anchor == saved->anchor);
+        const auto now = store.load_settings(book).settings;
+        assert(now.font_size_px == preset.size && now.margin_x_px == preset.margin);
+        assert(std::abs(now.line_height - preset.line) < .001 && std::abs(now.paragraph_gap_lines - preset.gap) < .001);
+        same_book();
+    }
+    // Title font: cancel keeps it, accept and apply store it, and the picker pages past the first four entries.
+    open_sheet();
+    d.tap(next_page_x, pager_y); settle();
+    d.tap(300, title_font_y); settle();
+    d.tap(300, 760); settle();
+    d.tap(150, 1150); settle();
+    assert(app.view() == View::Typography && store.load_settings(book).settings.heading_font.empty());
+    d.tap(300, title_font_y); settle();
+    d.tap(300, 760); settle();
+    d.tap(500, 1150); settle();
+    d.tap(apply_x, apply_y); settle();
+    assert(app.view() == View::Reading && store.load_settings(book).settings.heading_font == "builtin");
+    open_sheet();
+    d.tap(300, title_font_y); settle();
+    d.tap(540, 1040); settle();
+    d.tap(300, 660); settle();
+    d.tap(500, 1150); settle();
+    d.tap(apply_x, apply_y); settle();
+    assert(store.load_settings(book).settings.heading_font == "Fonts/2.ttf");
+    assert(store.load_settings(book).settings.font == "Fonts/LXGWWenKai-Regular.ttf");
+    same_book();
+    // Sweep: no point on any page of the sheet may leave the typography view or touch another book.
+    for (int page = 0; page < 3; ++page)
+        for (int y = 640; y < 1056; y += 40)
+            for (const int x : {60, 200, 342, 480, 620}) {
+                open_sheet();
+                for (int i = 0; i < 3; ++i) { d.tap(100, pager_y); settle(); }
+                for (int i = 0; i < page; ++i) { d.tap(next_page_x, pager_y); settle(); }
+                d.tap(x, y); settle();
+                assert(app.view() == View::Typography);
+                for (int i = 0; i < 6 && app.view() != View::Reading; ++i) {
+                    d.close(); settle();
+                    if (app.view() == View::Typography) { d.tap(150, 1150); settle(); }  // an open font picker: cancel it
+                }
+                if (app.view() != View::Reading) std::cerr << "Sheet did not close after page=" << page << " x=" << x << " y=" << y << " view=" << static_cast<int>(app.view()) << "\n";
+                assert(app.view() == View::Reading);
+            }
+    same_book();
+}
+
 }
 
 void run_app_typography_suite(const Context& ctx) {
@@ -907,6 +1035,9 @@ void run_app_typography_suite(const Context& ctx) {
     font_picker_test(card / "FontPickerSync", fixtures, ctx.font, false);
     font_picker_test(card / "FontPickerAsync", fixtures, ctx.font, true);
     font_picker_image_test(card / "FontPickerImage", fixtures, ctx.font);
+    chapter_label_pages_test(ctx.font);
+    typography_sheet_controls_test(card / "TypographySheetSync", fixtures, ctx.font, false);
+    typography_sheet_controls_test(card / "TypographySheetAsync", fixtures, ctx.font, true);
 }
 
 }

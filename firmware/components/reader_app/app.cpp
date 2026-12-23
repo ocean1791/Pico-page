@@ -1011,13 +1011,7 @@ void ReaderApp::save_progress() {
     if (impl_->portal_live || impl_->usb_prepared || impl_->display.busy()) return;
     impl_->schedule_save();
 }
-bool ReaderApp::save_urgent() const {
-    if (impl_->view != View::Reading) return true;
-    const auto& visible = impl_->session.visible_record();
-    const auto& saved = impl_->session.saved_record();
-    if (!visible || !saved) return true;
-    return impl_->pages_since_save >= Impl::kSaveEveryPages || visible->anchor.resource != saved->anchor.resource;
-}
+bool ReaderApp::save_urgent() const { return impl_->save_urgent(); }
 void ReaderApp::set_runtime_idle_ms(std::int64_t idle_ms) { impl_->runtime_idle_ms = idle_ms; }
 bool ReaderApp::save_busy() const { return impl_->save_job || impl_->bookmark_job; }
 std::optional<BookPages> ReaderApp::book_pages() const {

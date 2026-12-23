@@ -805,7 +805,11 @@ void pico_page::runtime::run() {
             begin_sleep();
         }
         // Fork: at 3% or less, on battery, for 20 s in a row, save and turn off before the cell browns out.
-        if (shown_battery && *shown_battery <= low_battery_percent && !battery.charging && !usb_mode && !sleep_requested &&
+        // The cell voltage must agree: the PMU's first percentage after a start can be far off.
+        const bool cell_low = battery.millivolts >= 2700
+            ? pico_page::BatteryEstimate::percent_for_millivolts(battery.millivolts) <= 2 * low_battery_percent
+            : battery.valid;
+        if (cell_low && shown_battery && *shown_battery <= low_battery_percent && !battery.charging && !usb_mode && !sleep_requested &&
             pending_power.action == pico_page::PowerAction::None && !app->update_busy() &&
             app->view() != pico_page::View::Sleeping && app->view() != pico_page::View::PowerOff &&
             app->view() != pico_page::View::PowerMenu) {

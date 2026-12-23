@@ -184,10 +184,6 @@ enum Control {
     ContentsToc,
     ContentsBookmarks,
     PageNotesToggle,
-    TypoPresetCompact,
-    TypoPresetBalanced,
-    TypoPresetAiry,
-    HeadingFontChoice,
     EntryBase = 128,
     TocBase = 1000,
     TocToggleBase = 10000,
@@ -224,9 +220,14 @@ enum Control {
     CacheClearConfirm, CacheClearCancel, LibraryFilterNext, LibrarySelect, LibraryDeleteSelected,
     LibraryDeleteConfirm, LibraryDeleteCancel, ContentsHighlights, HighlightSave,
     HighlightDeleteBase = 59500,
-    QuickWifi = 60000, QuickHome, QuickSleep, QuickRefresh, QuickPower, QuickMore, QuickClose
+    QuickWifi = 60000, QuickHome, QuickSleep, QuickRefresh, QuickPower, QuickMore, QuickClose,
+    // Fork (0.17): typography presets and chapter-title font. Kept in their own range: ids below EntryBase are full.
+    TypoPresetCompact = 60100, TypoPresetBalanced, TypoPresetAiry, HeadingFontChoice
 };
 static_assert(ContentsBookmarks < EntryBase);
+// Every unnumbered control must stay below EntryBase, or a tap on it opens a library entry instead.
+static_assert(PageNotesToggle < EntryBase);
+static_assert(QuickClose < TypoPresetCompact);
 struct PageEffectChoice {
     PageEffect effect;
     const char* title;
@@ -342,6 +343,12 @@ struct ReaderApp::Impl final : DisplayBackend {
     // Fork: progress is saved after a long reading pause, a chapter change or this many page turns.
     static constexpr unsigned kSaveEveryPages = 10;
     unsigned pages_since_save = 0;
+    bool save_urgent() const {
+        if (view != View::Reading) return true;
+        const auto& visible = session.visible_record();
+        const auto& saved = session.saved_record();
+        return !visible || !saved || pages_since_save >= kSaveEveryPages || visible->anchor.resource != saved->anchor.resource;
+    }
     // Fork: statistics commits wait for a real pause in reading (or a backlog), not one second after a save.
     static constexpr std::int64_t kStatisticsCommitIdleMs = 15000;
     static constexpr std::size_t kStatisticsCommitBacklog = 10;
@@ -407,7 +414,8 @@ struct ReaderApp::Impl final : DisplayBackend {
                a.indent_chars == b.indent_chars && a.paragraph_gap == b.paragraph_gap && a.justify == b.justify &&
                a.original_weight_adjustment == b.original_weight_adjustment &&
                a.original_epub == b.original_epub && a.txt_reflow == b.txt_reflow &&
-               a.bleed_to_screen_top == b.bleed_to_screen_top && a.page_notes == b.page_notes;
+               a.bleed_to_screen_top == b.bleed_to_screen_top && a.page_notes == b.page_notes &&
+               a.heading_font == b.heading_font;
     }
     static bool body_cache_room() {
 #ifdef ESP_PLATFORM
@@ -892,7 +900,31 @@ struct ReaderApp::Impl final : DisplayBackend {
         }
         return found;
     }
+    /** Fork: Picco ribbon as one antialiased stroke of constant width with rounded joins; the inside is clean paper or gray. */
+    void smooth_ribbon(int cx, int top, int height, bool filled, int half, int notch, int side) {
+        const float r = side / 2.0F, left = -half + r, right = half - r, upper = r, lower = height - r;
+        const float apex = lower - notch;
+        struct Point { float x, y; };
+        const std::array<Point, 6> path{{{left, upper}, {right, upper}, {right, lower}, {0, apex}, {left, lower}, {left, upper}}};
+        for (int y = 0; y < height; ++y)
+            for (int x = -half; x < half; ++x) {
+                const float px = x + .5F, py = y + .5F;
+                float nearest = 1e6F;
+                for (std::size_t i = 0; i + 1 < path.size(); ++i) {
+                    const float dx = path[i + 1].x - path[i].x, dy = path[i + 1].y - path[i].y;
+                    const float t = std::clamp(((px - path[i].x) * dx + (py - path[i].y) * dy) / (dx * dx + dy * dy), 0.F, 1.F);
+                    const float ox = px - path[i].x - t * dx, oy = py - path[i].y - t * dy;
+                    nearest = std::min(nearest, ox * ox + oy * oy);
+                }
+                const float cover = std::clamp(r + .5F - std::sqrt(nearest), 0.F, 1.F);
+                const bool inside = px > left && px < right && py > upper && py < apex + std::abs(px) * notch / right;
+                if (!inside && cover <= 0) continue;
+                const float paper = inside && filled ? kPiccoMark : 15.F;
+                canvas.pixel(cx + x, top + y, static_cast<std::uint8_t>(paper + cover * (1.F - paper) + .5F));
+            }
+    }
     void bookmark_ribbon(int cx, int top, int height, bool filled, int half = 12, int notch = 12, int side = 2) {
+        if (picco()) { smooth_ribbon(cx, top, height, filled, half, notch, side); return; }
         // Fork: even outline on every side; the V notch edges are about side*sqrt(2) wide horizontally so that
         // their diagonal stroke matches the straight sides. Filled ribbons keep a gray body inside it.
         const int diagonal = (side * 1414 + 500) / 1000;
@@ -904,7 +936,7 @@ struct ReaderApp::Impl final : DisplayBackend {
                 const bool edge = y < side || x < -half + side || x >= half - side ||
                                   (cut >= 0 && ((x >= -cut - diagonal && x < -cut) || (x >= cut && x < cut + diagonal)));
                 if (edge) canvas.pixel(cx + x, top + y, 1);
-                else if (filled) canvas.pixel(cx + x, top + y, picco() ? kPiccoMark : 1);
+                else if (filled) canvas.pixel(cx + x, top + y, 1);
             }
         }
     }
@@ -1036,8 +1068,15 @@ struct ReaderApp::Impl final : DisplayBackend {
     std::vector<std::string> fonts;
     static constexpr std::size_t fonts_per_screen = 4;
     bool font_picker_open = false, font_entry_reset = false;
+    bool heading_picker = false;  // Fork: the open picker chooses the chapter-title font instead of the body font.
     std::size_t font_picker_page = 0;
-    std::string font_entry, font_entry_weight;
+    std::string font_entry, font_entry_weight, heading_entry;
+    std::vector<std::string> picker_fonts() const {
+        if (!heading_picker) return fonts;
+        std::vector<std::string> choices{"", "builtin"};
+        choices.insert(choices.end(), fonts.begin(), fonts.end());
+        return choices;
+    }
     std::function<void()> deferred;
     bool save_failed = false, notice_shown = false;
     bool turned = false;
@@ -1981,6 +2020,14 @@ struct ReaderApp::Impl final : DisplayBackend {
             return current < document.toc().size() ?
                 reading_footer::chapter_label(document.toc()[current].label, current) : tr("正文");
         }
+        // Fork: a file can hold several chapters; name the one on this page, not the first one in the file.
+        const auto& toc = document.toc();
+        if (auto current = current_toc(); current < toc.size()) {
+            for (auto i = current; i-- > 0 && toc[i].resource == chapter.resource;)
+                if (toc[i].depth < toc[current].depth && !toc[i].label.empty()) current = i;
+            if (toc[current].resource == chapter.resource && !toc[current].label.empty())
+                return reading_footer::chapter_label(toc[current].label, chapter_index);
+        }
         for (const auto &item : document.toc())
             if (item.resource == chapter.resource && !item.label.empty()) return reading_footer::chapter_label(item.label, chapter_index);
         return trf("第 {chapter} 章", {{"chapter", std::to_string(chapter_index + 1)}});
@@ -2163,9 +2210,12 @@ struct ReaderApp::Impl final : DisplayBackend {
         auto spec = layout(cfg, return_bar ? 144 : reading_top(cfg), bottom);
         spec.bleed_to_screen_top = cfg.fullscreen_reading && !return_bar;
         spec.hanging_punctuation = true;  // Fork (B3): drawing only, page breaks are unchanged.
+        spec.opening_drop = spec.height / 5;  // Fork (B1): fixed here, so notes that shorten a page do not move its title.
         const auto heading = heading_font_path(cfg);
         set_heading_font(heading);
         if (author_fonts.heading_key != heading && !author_fonts_released) refresh_heading_face(author_fonts);
+        if (typography_preview && typography_preview->fonts.heading_key != heading) refresh_heading_face(typography_preview->fonts);
+        spec.heading_font = heading;
         return spec;
     }
     std::string heading_font_path(const ReaderSettings& cfg) const {
@@ -2556,9 +2606,9 @@ struct ReaderApp::Impl final : DisplayBackend {
                       spec.left, spec.top, spec.width, spec.height, spec.font_px, spec.line_height,
                       spec.indent_chars, spec.paragraph_gap, spec.bleed_to_screen_top, spec.txt_reflow, spine.size());
         pages_name = page_index_cache_name();
-        // Fork v10: book-style chapter openings and flush paragraphs after titles and scene breaks.
-        const auto revision = spec.original_epub ? ":original-pagination-v10\n" :
-            txt_name(book_path) ? ":txt-pagination-v8\n" : ":pagination-v10\n";
+        // Fork v10: book-style chapter openings and flush paragraphs. v11: chapter labels stay with their title.
+        const auto revision = spec.original_epub ? ":original-pagination-v11\n" :
+            txt_name(book_path) ? ":txt-pagination-v8\n" : ":pagination-v11\n";
         pages_header = std::string(kPageIndexSignature) + revision_for(book_path, document.metadata()) + revision + book_path + "\n" + font_file + "\n" + geometry +
             document.metadata().book_id + "\n" + font_identity + "\n";
         if (spec.justify) pages_header += "justify\n";
@@ -2703,7 +2753,8 @@ struct ReaderApp::Impl final : DisplayBackend {
         if (!counting_job->start()) counting_job.reset();
     }
     bool counting_due() const {
-        return background_content_ready() &&
+        // Fork: a save held back while reading does not hold back counting; an urgent one still goes first.
+        return background_content_ready(!save_urgent()) &&
                (!pages_complete || page_cache_io_due() || (async_content && !pages_cache_disabled && font_identity.empty())) && !pages_failed &&
                (counting_blocked != chapter_index || std::chrono::steady_clock::now() >= counting_retry);
     }
@@ -2902,12 +2953,23 @@ struct ReaderApp::Impl final : DisplayBackend {
     void draw_bookmarks(int list_top);
     void draw_contents();
     void draw_font_picker();
+    void open_heading_picker() {
+        heading_entry = draft.heading_font;
+        font_entry_reset = reset_overrides;
+        font_picker_open = heading_picker = true;
+        auto choices = picker_fonts();
+        auto at = std::find(choices.begin(), choices.end(), draft.heading_font);
+        font_picker_page = at == choices.end() ? 0 : static_cast<std::size_t>(at - choices.begin()) / fonts_per_screen;
+    }
     void cancel_font_picker() {
         abandon_content();
-        draft.font = font_entry;
-        draft.font_weight = font_entry_weight;
+        if (heading_picker) draft.heading_font = heading_entry;
+        else {
+            draft.font = font_entry;
+            draft.font_weight = font_entry_weight;
+        }
         reset_overrides = font_entry_reset;
-        font_picker_open = false;
+        font_picker_open = heading_picker = false;
         draw_typography(false);
     }
     void font_picker_control(int id);

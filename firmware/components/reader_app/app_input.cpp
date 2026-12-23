@@ -687,6 +687,16 @@ void ReaderApp::Impl::control(int id, PageTurnOrigin turn_origin) {
         if (id == TypoNext) ++typography_page;
         draw_typography(); overlay(); return;
     }
+    if (id >= TypoPresetCompact && id <= HeadingFontChoice) {
+        // Fork: these ids sit above WifiConnect, so they must be handled before the open-ended range checks below.
+        if (view != View::Typography || font_picker_open) return;
+        if (id == HeadingFontChoice) open_heading_picker();
+        else {
+            apply_preset(draft, kTypoPresets[static_cast<std::size_t>(id - TypoPresetCompact)]);
+            reset_overrides = false;
+        }
+        draw_typography(); overlay(); return;
+    }
     if (id == ContentsTab || id == BookmarksTab) {
         if (view == View::Contents) { control(id == BookmarksTab ? ContentsBookmarks : ContentsToc, turn_origin); return; }
         contents_bookmarks = id == BookmarksTab;
@@ -1028,7 +1038,7 @@ void ReaderApp::Impl::control(int id, PageTurnOrigin turn_origin) {
         draft = edit_snapshot.config.settings;
         typography_preview.reset();
         typography_preview_failed = false;
-        font_picker_open = false;
+        font_picker_open = heading_picker = false;
         reset_overrides = false;
         book_scope = true;
         draw_typography();
@@ -1340,6 +1350,7 @@ void ReaderApp::Impl::control(int id, PageTurnOrigin turn_origin) {
         }
         break;
     case FontChoice:
+        heading_picker = false;
         font_entry = draft.font;
         font_entry_weight = draft.font_weight;
         font_entry_reset = reset_overrides;
@@ -1364,23 +1375,6 @@ void ReaderApp::Impl::control(int id, PageTurnOrigin turn_origin) {
         reset_overrides = false;
         draw_typography();
         break;
-    case TypoPresetCompact:
-    case TypoPresetBalanced:
-    case TypoPresetAiry:
-        apply_preset(draft, kTypoPresets[id - TypoPresetCompact]);
-        reset_overrides = false;
-        draw_typography();
-        break;
-    case HeadingFontChoice: {
-        // Fork: tap cycles body font -> built-in Literata -> each font on the card.
-        std::vector<std::string> choices{"", "builtin"};
-        for (const auto& font : fonts) if (font != draft.font) choices.push_back(font);
-        auto at = std::find(choices.begin(), choices.end(), draft.heading_font);
-        draft.heading_font = at == choices.end() || std::next(at) == choices.end() ? choices.front() : *std::next(at);
-        reset_overrides = false;
-        draw_typography();
-        break;
-    }
     case PageNotesToggle:
         draft.page_notes = !draft.page_notes;
         reset_overrides = false;
