@@ -607,6 +607,43 @@ bool chapter_opening(const Chapter& source, std::vector<TextBlock>::const_iterat
         if (it->kind != BlockKind::Image) return false;
     return true;
 }
+// Fork: "Chương 1: Tên chương" is set as two centred lines, a small "Chương 1" label above the title.
+// Returns the label end (the separator) and sets title_start, or returns 0 when the heading has no such label.
+std::size_t chapter_label_split(const std::u32string& text, const TextBlock& block, std::size_t& title_start) {
+    const auto end = std::min<std::size_t>(block.end, text.size());
+    auto i = static_cast<std::size_t>(block.begin);
+    const auto space = [](char32_t c) { return c == U' ' || c == 0xA0 || c == U'\t' || c == U'\n' || c == U'\r'; };
+    while (i < end && space(text[i])) ++i;
+    static const std::u32string words[] = {U"chương", U"chapter", U"phần", U"hồi", U"quyển", U"tập", U"part", U"book", U"kỳ", U"bài"};
+    std::size_t word_end = 0;
+    for (const auto& word : words) {
+        if (end - i < word.size() + 2) continue;
+        bool same = true;
+        for (std::size_t k = 0; k < word.size() && same; ++k) {
+            char32_t c = text[i + k];
+            if (c >= U'A' && c <= U'Z') c += 32;
+            else if (c == U'Ư') c = U'ư'; else if (c == U'Ơ') c = U'ơ'; else if (c == U'Ầ') c = U'ầ';
+            else if (c == U'Ồ') c = U'ồ'; else if (c == U'Ể') c = U'ể'; else if (c == U'Ậ') c = U'ậ'; else if (c == U'Ỳ') c = U'ỳ';
+            same = c == word[k];
+        }
+        if (same && space(text[i + word.size()])) { word_end = i + word.size(); break; }
+    }
+    if (!word_end) return 0;
+    i = word_end;
+    while (i < end && space(text[i])) ++i;
+    const auto number = i;
+    while (i < end && !space(text[i]) && text[i] != U':' && text[i] != U'.' && text[i] != U'-' &&
+           text[i] != 0x2013 && text[i] != 0x2014 && i - number < 12) ++i;
+    if (i == number) return 0;
+    const auto label_end = i;
+    while (i < end && space(text[i])) ++i;
+    if (i >= end || !(text[i] == U':' || text[i] == U'.' || text[i] == U'-' || text[i] == 0x2013 || text[i] == 0x2014)) return 0;
+    ++i;
+    while (i < end && space(text[i])) ++i;
+    if (end - i < 2) return 0;
+    title_start = i;
+    return label_end;
+}
 graphics::Page plan_page_rows(graphics::Font& font, const Chapter& source, std::size_t start,
                               graphics::LayoutSpec spec, bool collect, const std::function<bool()>& stop,
                               const graphics::AuthorFonts* fonts) {
@@ -669,12 +706,21 @@ graphics::Page plan_page_rows(graphics::Font& font, const Chapter& source, std::
         if (top + before + part.line_height > bottom && page.end > page.start) break;
         part.top = top + before;
         part.height = bottom - part.top;
+        // Fork: a "Chương 1:" label goes on its own smaller line above the chapter name.
+        std::size_t section_end = block->end, title_start = 0;
+        bool label = false;
+        if (heading && cursor <= block->begin + 4) {
+            if (const auto split = chapter_label_split(source.text, *block, title_start)) {
+                section_end = split; label = true;
+                part.font_px = spec.font_px; part.line_height = spec.line_height;
+            }
+        }
         // Fork: centre heading lines.
-        graphics::GlyphStyle title_style{part.font_px, part.line_height, heading};
+        graphics::GlyphStyle title_style{part.font_px, part.line_height, heading && !label};
         title_style.font_families = fonts ? fonts->heading_slot : 0;  // Fork: reader-chosen chapter-title font.
         const graphics::StyledLayout heading_format{block->begin, 0, graphics::TextAlign::Center,
             [&](std::size_t) { return title_style; }};
-        auto section = graphics::layout_page(font, std::u32string_view(source.text).substr(0, block->end),
+        auto section = graphics::layout_page(font, std::u32string_view(source.text).substr(0, section_end),
                                              cursor, part, collect, stop, centered ? &heading_format : nullptr,
                                              centered ? fonts : nullptr, soft_breaks);
         if (!section.error.empty()) { page.error = section.error; break; }
@@ -682,16 +728,16 @@ graphics::Page plan_page_rows(graphics::Font& font, const Chapter& source, std::
             if (page.end == page.start) page.error = "A text line does not fit the page";
             break;
         }
-        const bool complete = section.end == block->end;
+        const bool complete = section.end == section_end;
         // Fork: more air below the whole title group than between its lines.
-        const bool group_end = centered && (std::next(block) == source.blocks.end() ||
+        const bool group_end = centered && !label && (std::next(block) == source.blocks.end() ||
             (std::next(block)->kind != BlockKind::Heading && title_role(source, std::next(block)) == TitleRole::None));
         const int after = centered ? (group_end ? (opened_chapter ? spec.line_height : spec.font_px * 2 / 3) : spec.font_px / 4)
                                    : spec.paragraph_gap;
         if (centered && page.end > page.start &&
             (!complete || (std::next(block) != source.blocks.end() &&
                            section.next_top + after + spec.line_height > bottom))) break;
-        if (heading) for (auto& glyph : section.glyphs) glyph.bold = true;
+        if (heading && !label) for (auto& glyph : section.glyphs) glyph.bold = true;
         page.lines.insert(page.lines.end(), section.lines.begin(), section.lines.end());
         page.glyphs.insert(page.glyphs.end(), section.glyphs.begin(), section.glyphs.end());
         page.end = section.end;
@@ -699,7 +745,7 @@ graphics::Page plan_page_rows(graphics::Font& font, const Chapter& source, std::
         top = section.next_top;
         if (!complete) break;
         top += after;
-        cursor = readable_offset(source, section.end);
+        cursor = label ? title_start : readable_offset(source, section.end);
     }
     page.next_top = top;
     return page;
