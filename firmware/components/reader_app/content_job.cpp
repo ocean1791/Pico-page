@@ -171,7 +171,40 @@ void index_note_resource(NoteStore& store, EpubDocument& document, const std::st
 }
 }
 
+// Fork: when one XHTML file holds several chapters, each table-of-contents target at the file's top TOC level
+// starts a new page, as a chapter does in a printed book.
+void prepare_chapter_breaks(EpubDocument& document, const Chapter& chapter) {
+    chapter.toc_breaks.clear();
+    if (chapter.resource.empty() || chapter.resource == "text") return;
+    const auto& toc = document.toc();
+    // Chapter level: the deepest TOC level that starts a file (parts and chapters), so sub-sections inside a
+    // chapter stay inline. A book whose every entry points into a file uses its shallowest level.
+    unsigned file_level = 0, shallowest = ~0U;
+    bool file_starts = false;
+    for (const auto& entry : toc) {
+        shallowest = std::min(shallowest, entry.depth);
+        if (entry.fragment.empty()) { file_level = std::max(file_level, entry.depth); file_starts = true; }
+    }
+    const unsigned chapter_level = file_starts ? file_level : shallowest;
+    for (const auto& entry : toc) {
+        if (entry.resource != chapter.resource || entry.depth > chapter_level || entry.fragment.empty()) continue;
+        std::uint32_t offset = 0;
+        if (chapter.fragment_offset(entry.fragment, offset) && offset > 0) chapter.toc_breaks.push_back(offset);
+        if (chapter.toc_breaks.size() >= 512) break;
+    }
+    std::sort(chapter.toc_breaks.begin(), chapter.toc_breaks.end());
+    chapter.toc_breaks.erase(std::unique(chapter.toc_breaks.begin(), chapter.toc_breaks.end()), chapter.toc_breaks.end());
+    // A target only a few lines after the file start or the previous chapter is a subtitle of that title
+    // (e.g. a part title followed by a place and date); breaking there would leave a page with one heading.
+    constexpr std::uint32_t kMinimumChapterText = 200;
+    std::uint32_t previous = 0;
+    std::vector<std::uint32_t> kept;
+    for (const auto offset : chapter.toc_breaks)
+        if (offset - previous >= kMinimumChapterText) { kept.push_back(offset); previous = offset; }
+    chapter.toc_breaks = std::move(kept);
+}
 void prepare_page_notes(EpubDocument& document, const Chapter& chapter, const std::function<bool()>& stop) {
+    prepare_chapter_breaks(document, chapter);
     std::vector<std::string> wanted;
     for (const auto& link : chapter.links)
         if (link.resource != chapter.resource && !note_marker(chapter, link).empty() &&
@@ -291,6 +324,20 @@ void take_tail(graphics::Page& page, const graphics::Page& section, bool body) {
     page.tail_paragraph_start = section.tail_paragraph_start;
     page.tail_paragraph_end = section.tail_paragraph_end;
 }
+const std::vector<std::uint32_t>& flush_paragraphs(const Chapter& source);
+bool chapter_opening(const Chapter& source, std::vector<TextBlock>::const_iterator block, std::size_t cursor);
+bool flush_at(const std::vector<std::uint32_t>& flush, std::size_t offset) {
+    const auto at = std::upper_bound(flush.begin(), flush.end(), static_cast<std::uint32_t>(offset));
+    return at != flush.begin() && offset - *std::prev(at) <= 4;
+}
+// Fork: true when a table-of-contents target falls inside this block, so the block starts a chapter.
+bool toc_break(const Chapter& source, const TextBlock& block) {
+    const auto& breaks = source.toc_breaks;
+    const auto at = std::lower_bound(breaks.begin(), breaks.end(), block.begin);
+    return at != breaks.end() && *at < block.end;
+}
+// Fork (B1): a chapter's opening title starts about a fifth of the text area down, as in a printed book.
+int chapter_drop(const graphics::LayoutSpec& spec) { return spec.height / 5; }
 int css_pixels(float value, float scale, int lower, int upper) {
     return static_cast<int>(std::lround(std::clamp(value * scale, static_cast<float>(lower), static_cast<float>(upper))));
 }
@@ -315,7 +362,7 @@ graphics::Page plan_author_content(graphics::Font& font, const Chapter& source, 
         const bool page_started = page.end > page.start;
         const auto block_start = readable_offset(source, block->begin, true);
         const bool first_line = cursor == block_start;
-        if (first_line && page_started && style.break_before == css::Break::Always) break;
+        if (first_line && page_started && (style.break_before == css::Break::Always || toc_break(source, *block))) break;
         const auto length = [&](float value, unsigned bit, int width) {
             return value * (style.box_percentages & bit ? width / 100.f : scale);
         };
@@ -323,7 +370,10 @@ graphics::Page plan_author_content(graphics::Font& font, const Chapter& source, 
             return css_pixels(length(style.margin_px[i], css::ComputedStyle::margin_percent << i, spec.width) +
                               length(style.padding_px[i], css::ComputedStyle::padding_percent << i, spec.width), 1, 0, limit);
         };
-        const int before = first_line ? side(0, spec.height / 6) : 0;
+        int before = first_line ? side(0, spec.height / 6) : 0;
+        if (first_line && !page_started && top == spec.top && block->kind == BlockKind::Heading &&
+            chapter_opening(source, block, cursor))
+            before = std::max(before, chapter_drop(spec));
         const int after = side(2, spec.height / 6);
         graphics::LayoutSpec part = spec;
         const int left = side(3, spec.width / 4), right = side(1, spec.width / 4);
@@ -382,8 +432,10 @@ graphics::Page plan_author_content(graphics::Font& font, const Chapter& source, 
             const auto alignment = centred_heading ? graphics::TextAlign::Center :
                 english_prose && !style.align_declared ?
                 graphics::TextAlign::Justify : static_cast<graphics::TextAlign>(style.align);
+            const bool flush = block->kind == BlockKind::Paragraph && flush_at(flush_paragraphs(source), block->begin);
+            const std::uint16_t heading_families = block->kind == BlockKind::Heading && fonts ? fonts->heading_slot : 0;
             const graphics::StyledLayout format{block_start,
-                centred_heading ? 0 :
+                centred_heading || flush ? 0 :
                 css_pixels(length(style.indent_px, css::ComputedStyle::indent_percent, part.width), 1, -left, part.width / 3),
                 alignment, [&](std::size_t i) {
                     if (run == source.runs.end() || i >= run->end || i < run->begin) run = run_at(i);
@@ -397,7 +449,8 @@ graphics::Page plan_author_content(graphics::Font& font, const Chapter& source, 
                         css_pixels(selected.font_px, scale, 8, maximum_font),
                         css_pixels(selected.line_height_px, scale, 1, 320),
                         selected.bold, selected.italic, selected.underline,
-                        selected.hidden, selected.display == css::Display::None, selected.font_families, hyphens, english};
+                        selected.hidden, selected.display == css::Display::None,
+                        selected.font_families ? selected.font_families : heading_families, hyphens, english};
                     cached_style = &selected;
                     return cached_glyph_style;
                 }};
@@ -500,6 +553,57 @@ TitleRole title_role(const Chapter& source, std::vector<TextBlock>::const_iterat
     }
     return TitleRole::None;
 }
+// Fork (B2): a scene break is a short paragraph made only of ornaments such as "* * *", "***", "⁂" or "- - -".
+bool scene_break_text(const std::u32string& text, const TextBlock& block) {
+    const auto end = std::min<std::size_t>(block.end, text.size());
+    if (block.begin >= end || end - block.begin > 16) return false;
+    unsigned marks = 0, dashes = 0;
+    for (auto i = block.begin; i < end; ++i) {
+        const char32_t c = text[i];
+        if (c == U' ' || c == U'\t' || c == U'\n' || c == U'\r' || c == 0xA0 || c == 0x2009 || c == 0x3000) continue;
+        if (c == U'*' || c == U'#' || c == U'~' || c == 0x2042 || c == 0x2217 || c == 0x2022 || c == 0xB7 ||
+            (c >= 0x25C6 && c <= 0x25CF) || (c >= 0x2605 && c <= 0x2606) || (c >= 0x2726 && c <= 0x2756)) ++marks;
+        else if (c == U'-' || c == U'_' || c == U'=' || c == 0x2013 || c == 0x2014) ++dashes;
+        else return false;
+    }
+    return marks > 0 || dashes >= 3;
+}
+// Fork (B2): Chinese typesetting indents every paragraph, so only Latin-script paragraphs start flush.
+bool latin_paragraph(const std::u32string& text, const TextBlock& block) {
+    const auto end = std::min<std::size_t>({block.end, text.size(), static_cast<std::size_t>(block.begin) + 16});
+    for (auto i = static_cast<std::size_t>(block.begin); i < end; ++i) {
+        const char32_t c = text[i];
+        if ((c >= U'A' && c <= U'Z') || (c >= U'a' && c <= U'z') || (c >= 0xC0 && c <= 0x24F) || (c >= 0x1E00 && c <= 0x1EFF))
+            return true;
+        if (c >= 0x2E80) return false;
+    }
+    return false;
+}
+// Fork (B2): paragraphs that follow a chapter title or a scene break start flush left, as in printed books.
+const std::vector<std::uint32_t>& flush_paragraphs(const Chapter& source) {
+    if (source.flush_ready >= 0) return source.flush_paragraphs;
+    source.flush_paragraphs.clear();
+    bool pending = false;
+    for (auto it = source.blocks.begin(); it != source.blocks.end(); ++it) {
+        if (it->kind == BlockKind::Image) continue;
+        if (it->kind == BlockKind::Heading || title_role(source, it) != TitleRole::None ||
+            (it->kind == BlockKind::Paragraph && scene_break_text(source.text, *it))) { pending = true; continue; }
+        if (pending && it->kind == BlockKind::Paragraph && latin_paragraph(source.text, *it))
+            source.flush_paragraphs.push_back(static_cast<std::uint32_t>(it->begin));
+        pending = false;
+    }
+    source.flush_ready = 1;
+    return source.flush_paragraphs;
+}
+// Fork (B1): true when block is the chapter's first text block and the page starts at it.
+bool chapter_opening(const Chapter& source, std::vector<TextBlock>::const_iterator block, std::size_t cursor) {
+    if (cursor > block->begin + 4) return false;
+    if (toc_break(source, *block)) return true;
+    if (source.part != 0 || source.starts_in_paragraph) return false;
+    for (auto it = source.blocks.begin(); it != block; ++it)
+        if (it->kind != BlockKind::Image) return false;
+    return true;
+}
 graphics::Page plan_page_rows(graphics::Font& font, const Chapter& source, std::size_t start,
                               graphics::LayoutSpec spec, bool collect, const std::function<bool()>& stop,
                               const graphics::AuthorFonts* fonts) {
@@ -508,7 +612,8 @@ graphics::Page plan_page_rows(graphics::Font& font, const Chapter& source, std::
         return plan_author_content(font, source, start, spec, collect, stop, fonts);
     }
     spec.starts_in_paragraph = source.starts_in_paragraph;
-    const bool styled = !source.images.empty() || (source.notes.enabled && !source.notes.bodies.empty()) || std::any_of(source.blocks.begin(), source.blocks.end(),
+    if (const auto& flush = flush_paragraphs(source); !flush.empty()) spec.flush_paragraphs = &flush;
+    const bool styled = !source.toc_breaks.empty() || !source.images.empty() || (source.notes.enabled && !source.notes.bodies.empty()) || std::any_of(source.blocks.begin(), source.blocks.end(),
         [](const TextBlock& block) { return block.kind == BlockKind::Heading; }) ||
         (!source.blocks.empty() && title_role(source, source.blocks.begin()) != TitleRole::None);
     const auto* soft_breaks = spec.txt_reflow && !source.txt_soft_breaks.empty() ? &source.txt_soft_breaks : nullptr;
@@ -519,6 +624,7 @@ graphics::Page plan_page_rows(graphics::Font& font, const Chapter& source, std::
     int top = spec.top;
     const int bottom = spec.top + spec.height;
     std::size_t cursor = start;
+    bool opened_chapter = false;
     while (cursor < source.text.size() && top < bottom) {
         if (stop && stop()) { page.error = "Layout cancelled"; break; }
         const auto block = std::lower_bound(source.blocks.begin(), source.blocks.end(), cursor,
@@ -539,6 +645,7 @@ graphics::Page plan_page_rows(graphics::Font& font, const Chapter& source, std::
             cursor = readable_offset(source, image->end);
             continue;
         }
+        if (page.end > page.start && cursor <= block->begin + 4 && toc_break(source, *block)) break;
         const auto title = title_role(source, block);
         const bool heading = block->kind == BlockKind::Heading || title == TitleRole::Main;
         const bool centered = block->kind == BlockKind::Heading || title != TitleRole::None;
@@ -552,16 +659,21 @@ graphics::Page plan_page_rows(graphics::Font& font, const Chapter& source, std::
             part.paragraph_gap = 0;
             part.justify = false;
         }
-        const int before = centered && top > spec.top ? spec.font_px / 2 : 0;
+        const bool opening = centered && top == spec.top && chapter_opening(source, block, cursor);
+        if (opening) top += chapter_drop(spec);
+        const int before = centered && top > spec.top && !opening ? spec.font_px / 2 : 0;
+        if (opening) opened_chapter = true;
         if (top + before + part.line_height > bottom && page.end > page.start) break;
         part.top = top + before;
         part.height = bottom - part.top;
         // Fork: centre heading lines.
+        graphics::GlyphStyle title_style{part.font_px, part.line_height, heading};
+        title_style.font_families = fonts ? fonts->heading_slot : 0;  // Fork: reader-chosen chapter-title font.
         const graphics::StyledLayout heading_format{block->begin, 0, graphics::TextAlign::Center,
-            [&](std::size_t) { return graphics::GlyphStyle{part.font_px, part.line_height, heading}; }};
+            [&](std::size_t) { return title_style; }};
         auto section = graphics::layout_page(font, std::u32string_view(source.text).substr(0, block->end),
                                              cursor, part, collect, stop, centered ? &heading_format : nullptr,
-                                             nullptr, soft_breaks);
+                                             centered ? fonts : nullptr, soft_breaks);
         if (!section.error.empty()) { page.error = section.error; break; }
         if (section.end <= cursor) {
             if (page.end == page.start) page.error = "A text line does not fit the page";
@@ -571,7 +683,8 @@ graphics::Page plan_page_rows(graphics::Font& font, const Chapter& source, std::
         // Fork: more air below the whole title group than between its lines.
         const bool group_end = centered && (std::next(block) == source.blocks.end() ||
             (std::next(block)->kind != BlockKind::Heading && title_role(source, std::next(block)) == TitleRole::None));
-        const int after = centered ? (group_end ? spec.font_px * 2 / 3 : spec.font_px / 4) : spec.paragraph_gap;
+        const int after = centered ? (group_end ? (opened_chapter ? spec.line_height : spec.font_px * 2 / 3) : spec.font_px / 4)
+                                   : spec.paragraph_gap;
         if (centered && page.end > page.start &&
             (!complete || (std::next(block) != source.blocks.end() &&
                            section.next_top + after + spec.line_height > bottom))) break;
@@ -777,7 +890,69 @@ graphics::Page plan_content(graphics::Font& font, const Chapter& source, std::si
     return page;
 }
 namespace {
+// Fork: the reader's chapter-title font. File bytes are read once into PSRAM and shared by every face.
+struct HeadingFontSource {
+    std::mutex mutex;
+    std::string path, previous_path;
+    std::shared_ptr<const std::vector<unsigned char>> bytes, previous_bytes;  // previous: cheap preview toggling
+    bool failed = false;
+};
+HeadingFontSource& heading_font_source() { static HeadingFontSource source; return source; }
+constexpr std::size_t kHeadingFontLimit = 4U * 1024 * 1024;
+void attach_heading_face(graphics::AuthorFonts& fonts) {
+    auto& source = heading_font_source();
+    std::string path;
+    std::shared_ptr<const std::vector<unsigned char>> bytes;
+    {
+        std::lock_guard<std::mutex> lock(source.mutex);
+        if (source.failed) { fonts.heading_key = source.path; return; }
+        path = source.path; bytes = source.bytes;
+    }
+    fonts.heading_key = path;
+    if (path.empty() || fonts.faces.size() >= 15) return;
+    const unsigned char* data = nullptr;
+    std::size_t size = 0;
+    if (path == kBuiltinHeadingFont) data = builtin_serif_font(size);
+    else {
+        if (!bytes) {
+            struct stat info{};
+            bool okay = ::stat(path.c_str(), &info) == 0 && info.st_size > 0 &&
+                static_cast<std::size_t>(info.st_size) <= kHeadingFontLimit &&
+                chapter_memory_available(static_cast<std::size_t>(info.st_size) + 512U * 1024);
+            std::shared_ptr<std::vector<unsigned char>> loaded;
+            if (okay) {
+                loaded = std::make_shared<std::vector<unsigned char>>();
+                FILE* file = std::fopen(path.c_str(), "rb");
+                okay = file != nullptr;
+                if (okay) {
+                    loaded->resize(static_cast<std::size_t>(info.st_size));
+                    okay = std::fread(loaded->data(), 1, loaded->size(), file) == loaded->size();
+                    std::fclose(file);
+                }
+            }
+            std::lock_guard<std::mutex> lock(source.mutex);
+            if (source.path != path) return;
+            if (!okay) { source.failed = true; return; }
+            source.bytes = bytes = std::move(loaded);
+        }
+        data = bytes->data(); size = bytes->size();
+    }
+    if (!data || !size) return;
+    auto face = std::unique_ptr<graphics::Font>(new (std::nothrow) graphics::Font(48U * 1024, 256));
+    if (!face || !face->open_memory(data, size)) return;
+    fonts.faces.push_back(std::move(face));
+    fonts.heading_slot = static_cast<std::uint8_t>(fonts.faces.size());
+    fonts.keep = bytes;
+}
+graphics::AuthorFonts prepare_author_faces(const FileStore& store, EpubDocument& document, const Chapter& chapter,
+    bool& stable, const std::function<bool()>& stop, PaginationFontCache* pagination_cache);
 graphics::AuthorFonts prepare_embedded_fonts_with_cache(const FileStore& store, EpubDocument& document, const Chapter& chapter,
+    bool& stable, const std::function<bool()>& stop, PaginationFontCache* pagination_cache) {
+    auto fonts = prepare_author_faces(store, document, chapter, stable, stop, pagination_cache);
+    attach_heading_face(fonts);
+    return fonts;
+}
+graphics::AuthorFonts prepare_author_faces(const FileStore& store, EpubDocument& document, const Chapter& chapter,
     bool& stable, const std::function<bool()>& stop, PaginationFontCache* pagination_cache) {
     stable = true;
     // Fork (B3): every chapter load prepares its fonts here; footnote files are read at the same point.
@@ -925,6 +1100,26 @@ graphics::AuthorFonts prepare_embedded_fonts_with_cache(const FileStore& store, 
 }
 }
 
+void refresh_heading_face(graphics::AuthorFonts& fonts) {
+    if (fonts.heading_slot && fonts.heading_slot == fonts.faces.size()) fonts.faces.pop_back();
+    fonts.heading_slot = 0; fonts.keep.reset(); fonts.heading_key.clear();
+    attach_heading_face(fonts);
+}
+const std::string& current_heading_font() {
+    static thread_local std::string copy;
+    auto& source = heading_font_source();
+    std::lock_guard<std::mutex> lock(source.mutex);
+    copy = source.path;
+    return copy;
+}
+void set_heading_font(const std::string& path) {
+    auto& source = heading_font_source();
+    std::lock_guard<std::mutex> lock(source.mutex);
+    if (source.path == path) return;
+    std::swap(source.previous_path, source.path); std::swap(source.previous_bytes, source.bytes);
+    if (source.path != path) { source.path = path; source.bytes.reset(); }
+    source.failed = false;
+}
 graphics::AuthorFonts prepare_embedded_fonts(const FileStore& store, EpubDocument& document, const Chapter& chapter,
     bool& stable, const std::function<bool()>& stop) {
     return prepare_embedded_fonts_with_cache(store, document, chapter, stable, stop, nullptr);

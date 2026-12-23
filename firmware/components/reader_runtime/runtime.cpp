@@ -31,7 +31,12 @@ namespace {
 constexpr auto tag = "pico_page";
 constexpr std::int64_t idle_slow_us = 3'000'000;
 constexpr std::int64_t idle_save_us = 2'000'000;
-constexpr std::int64_t idle_background_us = pico_page::ReaderApp::background_idle_ms * 1000;
+// Fork: while reading, keep the card quiet until a real pause; urgent saves (chapter change, many turns,
+// leaving the page) still use idle_save_us. Sleep, USB and closing the book save synchronously.
+constexpr std::int64_t idle_save_reading_us = 15'000'000;
+// Fork: page counting and next-chapter layout wait 1.5 s after the last input, so they rarely overlap a page turn.
+constexpr std::int64_t idle_background_us = 1'500'000;
+static_assert(idle_background_us >= pico_page::ReaderApp::background_idle_ms * 1000);
 std::uint64_t presentation_sequence = 0;
 std::int64_t settled_us = 0;
 struct PresentedInputFrame {
@@ -772,6 +777,9 @@ void pico_page::runtime::run() {
     pico_page::BatteryEstimate battery_estimate;
     std::int64_t battery_load_us = 0;
     constexpr std::int64_t battery_rest_us = 4'000'000;
+    constexpr int low_battery_percent = 3;
+    constexpr std::int64_t low_battery_hold_us = 20'000'000;
+    std::int64_t low_battery_since_us = 0;
     for (;;) {
         app->record_clock_sync(platform::take_clock_sync());
         app->poll_background(!sleep_requested && !resume_input.active() && (physical_source || pico_page::platform::input_waiting_before(
@@ -796,6 +804,15 @@ void pico_page::runtime::run() {
             reset_contact();
             begin_sleep();
         }
+        // Fork: at 3% or less, on battery, for 20 s in a row, save and turn off before the cell browns out.
+        if (shown_battery && *shown_battery <= low_battery_percent && !battery.charging && !usb_mode && !sleep_requested &&
+            pending_power.action == pico_page::PowerAction::None && !app->update_busy() &&
+            app->view() != pico_page::View::Sleeping && app->view() != pico_page::View::PowerOff &&
+            app->view() != pico_page::View::PowerMenu) {
+            if (!low_battery_since_us) low_battery_since_us = battery_now_us;
+            else if (battery_now_us - low_battery_since_us >= low_battery_hold_us)
+                pending_power = {pico_page::PowerAction::Shutdown, false, false, true};
+        } else if (pending_power.action == pico_page::PowerAction::None) low_battery_since_us = 0;
         const auto requested_power = app->take_power_request();
         if (requested_power.action != pico_page::PowerAction::None) { pending_power = requested_power; }
         const auto power_request = pending_power;
@@ -845,6 +862,7 @@ void pico_page::runtime::run() {
                 pico_page::platform::set_performance(false);
                 for (;;) vTaskDelay(pdMS_TO_TICKS(1000));
             }
+            if (power_request.low_battery) low_battery_since_us = esp_timer_get_time();  // retry after another hold
             pending_power = {};
             present(*app);
         }
@@ -1216,10 +1234,11 @@ void pico_page::runtime::run() {
         }
         app->set_diagnostic_transfer(pico_page::console::transfer_active());
         const auto idle = esp_timer_get_time() - last_activity;
+        app->set_runtime_idle_ms(idle / 1000);
+        const bool save_ready = idle >= (app->save_urgent() ? idle_save_us : idle_save_reading_us) && app->save_due();
         const bool reading_content_pending = app->view() == pico_page::View::Reading && app->content_busy();
         if (!usb_mode && !sleep_requested && app->view() != pico_page::View::PowerMenu && app->view() != pico_page::View::PowerOff &&
-            idle >= idle_save_us && !reading_content_pending && !physical_source && !app->pending_frame() &&
-            app->save_due()) {
+            save_ready && !reading_content_pending && !physical_source && !app->pending_frame()) {
             app->save_progress();
             present(*app);
         }
@@ -1232,10 +1251,10 @@ void pico_page::runtime::run() {
             platform::persist_clock();
             if (!platform::input_waiting_before(std::numeric_limits<std::int64_t>::max())) app->save_clock_sync();
         }
-        const bool allow_chapter_prefetch = idle >= 350'000;
+        const bool allow_chapter_prefetch = idle >= idle_background_us;
         const bool fast_prefetch = !usb_mode && !physical_source && !resume_input.active() &&
                                    !network_busy && !sleep_requested && !app->pending_frame() &&
-                                   !app->save_busy() && !(idle >= idle_save_us && app->save_due()) &&
+                                   !app->save_busy() && !save_ready &&
                                    !pico_page::console::transfer_active() &&
                                    app->reading_prefetch_due(allow_chapter_prefetch);
         const bool background = !fast_prefetch && !usb_mode && idle >= idle_background_us && !physical_source && !resume_input.active() &&

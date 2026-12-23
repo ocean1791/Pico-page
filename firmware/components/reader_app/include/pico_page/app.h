@@ -58,7 +58,11 @@ enum class View {
 enum class PageEffect { Off, Ripple, Diagonal, TouchPosition };
 enum class PowerAction { None, Shutdown, Restart };
 /** install requests activation of the last verified download before the restart. */
-struct PowerRequest { PowerAction action = PowerAction::None; bool without_save = false; bool install = false; };
+struct PowerRequest {
+    PowerAction action = PowerAction::None; bool without_save = false; bool install = false;
+    /** Fork: shutdown started by the runtime because the battery is nearly empty; no power menu is involved. */
+    bool low_battery = false;
+};
 enum class UsbTransferAction { None, Start, Exit };
 /** Upload runs over the device access point; UploadStation over a saved network. */
 enum class PortalAction { None, Stop, Upload, UploadStation };
@@ -324,6 +328,13 @@ class ReaderApp {
      * transfer mode owns storage or a display frame is pending; return does not confirm a save.
      */
     void save_progress();
+    /**
+     * Fork: true when a due save should not wait for the long reading dwell: the reader left the
+     * page view, the chapter changed, nothing was saved yet or many pages were turned since the last save.
+     */
+    bool save_urgent() const;
+    /** Fork: time since the last user input, so background statistics commits can wait for a real pause. */
+    void set_runtime_idle_ms(std::int64_t idle_ms);
     /** True while an immutable displayed-position snapshot or a bookmark list is being committed. */
     bool save_busy() const;
     /**

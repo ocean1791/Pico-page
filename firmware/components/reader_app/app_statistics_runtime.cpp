@@ -363,7 +363,7 @@ void ReaderApp::Impl::run_statistics(bool allow_start, bool idle) {
     }
     if (statistics_retry_ms && now_ms >= statistics_retry_ms) statistics_retry_ms = 0;
     const bool commit_due = statistics_flush_requested && statistics_collector.pending_count() && !statistics_retry_ms &&
-        !save_failed && (statistics_pending || (idle && now_ms >= statistics_commit_after_ms));
+        !save_failed && (statistics_pending || (idle && now_ms >= statistics_commit_after_ms && statistics_commit_paused_ok()));
     if (!commit_due && !statistics_pending && !detail_due) return;
     if (save_job || bookmark_job || foreground_job || pending_content || cover_job || image_warm_job || counting_job || content_loading) return;
     if (session.needs_save() && !save_failed) {

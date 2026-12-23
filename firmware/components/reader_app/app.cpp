@@ -3,6 +3,7 @@
 #include "pico_page/clock_time.h"
 
 namespace pico_page {
+const unsigned char* builtin_serif_font(std::size_t& size) { size = sizeof(kUiSerifFont); return kUiSerifFont; }
 
 void ReaderApp::Impl::poll_save() {
     if (!save_job) return;
@@ -68,7 +69,7 @@ void ReaderApp::Impl::apply_typography() {
     const auto effective = store.load_settings(book_path).settings;
     const bool layout_changed = effective.original_epub != settings.original_epub ||
         effective.txt_reflow != settings.txt_reflow || effective.fullscreen_reading != settings.fullscreen_reading ||
-        effective.page_notes != settings.page_notes ||
+        effective.page_notes != settings.page_notes || effective.heading_font != settings.heading_font ||
         effective.original_weight_adjustment != settings.original_weight_adjustment || effective.justify != settings.justify ||
         effective.font != settings.font ||
         effective.font_weight != settings.font_weight ||
@@ -730,9 +731,13 @@ void ReaderApp::power_unavailable(const std::string& message) {
 bool ReaderApp::prepare_power(PowerRequest request) {
     const bool install = request.install && request.action == PowerAction::Restart && !request.without_save &&
         impl_->view == View::Update && impl_->update_page == Impl::UpdatePage::Ready && impl_->update_ready;
+    // Fork: a low-battery shutdown comes from the runtime, not from the power menu, and goes ahead even if a save fails.
+    const bool low = request.low_battery && request.action == PowerAction::Shutdown && !install &&
+        impl_->view != View::PowerOff && impl_->view != View::Sleeping;
+    if (request.low_battery && !low) return false;
     if (request.action == PowerAction::None || request.install != install ||
-        (!install && impl_->view != View::PowerMenu) ||
-        request.action != impl_->power_selected || impl_->display.busy() || impl_->active_network ||
+        (!install && !low && impl_->view != View::PowerMenu) ||
+        (!low && request.action != impl_->power_selected) || impl_->display.busy() || impl_->active_network ||
         impl_->usb_prepared || (request.without_save && !impl_->power_save_failed)) return false;
     bool saved = !request.without_save && impl_->persist();
     std::string unsaved = saved || request.without_save ? "" : impl_->session.needs_save() ? impl_->tr("阅读位置") : impl_->tr("书签");
@@ -760,13 +765,13 @@ bool ReaderApp::prepare_power(PowerRequest request) {
     }
     impl_->power_save_failed = !saved;
     impl_->power_progress_saved = saved;
-    if (!saved && !request.without_save) {
+    if (!saved && !request.without_save && !low) {
         impl_->message = request.action == PowerAction::Restart
             ? impl_->trf("{data}没有保存到 TF 卡，仍要重启吗？", {{"data", unsaved}})
             : impl_->trf("{data}没有保存到 TF 卡，仍要关机吗？", {{"data", unsaved}});
         impl_->draw_power_menu(); impl_->overlay(); return false;
     }
-    if (saved && !impl_->flush_statistics_for_handoff()) {
+    if (saved && !low && !impl_->flush_statistics_for_handoff()) {
         impl_->power_request = request;
         return false;
     }
@@ -777,7 +782,10 @@ bool ReaderApp::prepare_power(PowerRequest request) {
     impl_->power_return_canvas.reset(); impl_->power_return_hits.clear();
     impl_->power_request = {};
     if (install) impl_->draw_installing();
-    else impl_->draw_power_off(impl_->power_saved_note());
+    else if (low) {
+        if (saved) impl_->flush_statistics_for_handoff();
+        impl_->draw_power_off(std::string(impl_->tr("电量过低，已自动关机。请充电后再开机。")) + impl_->power_saved_note());
+    } else impl_->draw_power_off(impl_->power_saved_note());
     impl_->overlay(true);
     return true;
 }
@@ -1003,6 +1011,14 @@ void ReaderApp::save_progress() {
     if (impl_->portal_live || impl_->usb_prepared || impl_->display.busy()) return;
     impl_->schedule_save();
 }
+bool ReaderApp::save_urgent() const {
+    if (impl_->view != View::Reading) return true;
+    const auto& visible = impl_->session.visible_record();
+    const auto& saved = impl_->session.saved_record();
+    if (!visible || !saved) return true;
+    return impl_->pages_since_save >= Impl::kSaveEveryPages || visible->anchor.resource != saved->anchor.resource;
+}
+void ReaderApp::set_runtime_idle_ms(std::int64_t idle_ms) { impl_->runtime_idle_ms = idle_ms; }
 bool ReaderApp::save_busy() const { return impl_->save_job || impl_->bookmark_job; }
 std::optional<BookPages> ReaderApp::book_pages() const {
     const auto page = impl_->has_book() ? impl_->current_page() : 0;
@@ -1021,7 +1037,7 @@ bool ReaderApp::background_due() const {
             !impl_->statistics_retry_ms && !impl_->save_failed && !impl_->active_network && !impl_->network_worker_id &&
             !impl_->power_menu_wait && !impl_->content_loading && !impl_->display.busy() &&
             !impl_->foreground_job && !impl_->pending_content && !impl_->save_job && !impl_->bookmark_job &&
-            !impl_->session.needs_save() && !impl_->sleep_destination_captured &&
+            !impl_->session.needs_save() && !impl_->sleep_destination_captured && impl_->statistics_commit_paused_ok() &&
             impl_->statistics_milliseconds() >= impl_->statistics_commit_after_ms &&
             impl_->view != View::PowerMenu && impl_->view != View::PowerOff && impl_->view != View::Sleeping) ||
            (impl_->library_listing_dirty && impl_->library_work_allowed()) ||

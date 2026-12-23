@@ -274,35 +274,63 @@ void ReaderApp::Impl::draw_typography(bool prepare_images) {
             y += row_height;
         };
         const bool light_floor = draft.font_weight == (light_available(draft) ? "light" : "regular");
-        constexpr std::size_t pages = 2;
-        typography_page = std::min(typography_page, pages - 1);
-        if (typography_page == 0) {
+        // Fork (C1): a preset row first, then the main controls; finer settings follow on later pages.
+        std::vector<std::function<void()>> rows;
+        rows.push_back([&] {
+            const char* names[] = {"紧凑", "适中", "宽松"};
+            const int ids[] = {TypoPresetCompact, TypoPresetBalanced, TypoPresetAiry};
+            constexpr int gap = 12, width = (612 - 2 * gap) / 3;
+            for (int i = 0; i < 3; ++i) {
+                const int x = 36 + i * (width + gap);
+                const bool on = preset_matches(draft, kTypoPresets[i], spec.original_epub);
+                if (on) rounded_rect(x, y + 12, width, row_height - 24, (row_height - 24) / 2, 0, kPiccoSelect, true);
+                rounded_rect(x, y + 12, width, row_height - 24, (row_height - 24) / 2, 2, kPiccoEdge, false);
+                center(tr(names[i]), x, top_for_middle(ui, 24, y + row_height / 2), width, 24, 1);
+                hits.push_back({x, y, width, row_height, ids[i]});
+            }
+            y += row_height;
+        });
+        rows.push_back([&] {
             if (txt) nav_row(draft.txt_reflow ? TxtKeepLineBreaks : TxtReflowParagraphs, tr("换行"), draft.txt_reflow ? tr("重排段落") : tr("保留换行"));
             else nav_row(draft.original_epub ? EpubLayoutUnified : EpubLayoutOriginal, tr("排版"), draft.original_epub ? tr("原书排版") : tr("统一排版"));
-            nav_row(FontChoice, tr("字体"), font_name(draft.font));
+        });
+        rows.push_back([&] { nav_row(FontChoice, tr("字体"), font_name(draft.font)); });
+        rows.push_back([&] {
             step(tr("字号"), std::to_string(draft.font_size_px), FontSizeLess, FontSizeMore,
                  draft.font_size_px > kReaderFontSizeMinPx, draft.font_size_px < kReaderFontSizeMaxPx);
+        });
+        if (!spec.original_epub)
+            rows.push_back([&] {
+                step(tr("行距"), decimal(draft.line_height), LineHeightLess, LineHeightMore,
+                     draft.line_height > 1.35001, draft.line_height < 1.64999);
+            });
+        if (!txt) rows.push_back([&] { nav_row(HeadingFontChoice, tr("章节标题字体"), heading_font_name(draft.heading_font)); });
+        rows.push_back([&] {
             if (spec.original_epub) {
                 const int adjustment = draft.original_weight_adjustment;
                 step(tr("字重"), adjustment < 0 ? tr("稍细") : adjustment > 0 ? tr("稍粗") : tr("按原书"),
                      OriginalWeightLess, OriginalWeightMore, adjustment > -1, adjustment < 1);
-            } else {
-                step(tr("字重"), weight_name(draft.font_weight), FontWeightLess, FontWeightMore, !light_floor, draft.font_weight != "bold");
-                step(tr("行距"), decimal(draft.line_height), LineHeightLess, LineHeightMore,
-                     draft.line_height > 1.35001, draft.line_height < 1.64999);
-            }
-        } else {
+            } else step(tr("字重"), weight_name(draft.font_weight), FontWeightLess, FontWeightMore, !light_floor, draft.font_weight != "bold");
+        });
+        rows.push_back([&] {
             step(tr("页边距"), std::to_string(draft.margin_x_px), MarginLess, MarginMore,
                  draft.margin_x_px > kReaderMarginMinPx, draft.margin_x_px < kReaderMarginMaxPx);
-            if (!spec.original_epub) {
+        });
+        if (!spec.original_epub) {
+            rows.push_back([&] {
                 step(tr("段距"), decimal(draft.paragraph_gap_lines), GapLess, GapMore,
                      draft.paragraph_gap_lines > 0.00001, draft.paragraph_gap_lines < 0.99999);
-                step(tr("首行缩进"), std::to_string(draft.indent_chars), IndentLess, IndentMore, draft.indent_chars > 0, draft.indent_chars < 2);
-                switch_row(AlignmentToggle, tr("两端对齐"), draft.justify);
-            }
-            switch_row(FullscreenToggle, tr("全屏阅读"), draft.fullscreen_reading);
-            if (!txt) switch_row(PageNotesToggle, tr("页底注释"), draft.page_notes);
+            });
+            rows.push_back([&] { step(tr("首行缩进"), std::to_string(draft.indent_chars), IndentLess, IndentMore, draft.indent_chars > 0, draft.indent_chars < 2); });
+            rows.push_back([&] { switch_row(AlignmentToggle, tr("两端对齐"), draft.justify); });
         }
+        rows.push_back([&] { switch_row(FullscreenToggle, tr("全屏阅读"), draft.fullscreen_reading); });
+        if (!txt) rows.push_back([&] { switch_row(PageNotesToggle, tr("页底注释"), draft.page_notes); });
+        const int pager_row_top = 1128 - 8 - 64;
+        const std::size_t per_page = std::max<std::size_t>(1, static_cast<std::size_t>((pager_row_top - style_top) / row_height));
+        const std::size_t pages = (rows.size() + per_page - 1) / per_page;
+        typography_page = std::min(typography_page, pages - 1);
+        for (std::size_t i = typography_page * per_page; i < rows.size() && i < (typography_page + 1) * per_page; ++i) rows[i]();
         // Pager row: ^ n/2 v
         const int pager_top = 1128 - 8 - 64;
         ui_icon(ui_icons::kCaretUp, 72, pager_top + 32, typography_page ? 1 : 5);

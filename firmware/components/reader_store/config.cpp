@@ -81,7 +81,7 @@ bool apply(toml_datum_t table, bool book, ReaderSettings& settings, ConfigDiagno
     }
     if (!(book ? allowed_fields(table, {"schema_version", "reader", "display"}, "", diagnostic)
                : allowed_fields(table, {"schema_version", "reader", "display", "library", "power", "network", "dictionary", "onboarding", "system", "statistics", "keys"}, "", diagnostic)) ||
-        !allowed_fields(toml_get(table, "reader"), {"font", "font_weight", "original_weight_adjustment", "font_size_px", "line_height", "margin_x_px", "paragraph_gap_lines", "indent_chars", "justify", "fullscreen_reading", "original_epub", "txt_reflow", "page_notes"}, "reader", diagnostic) ||
+        !allowed_fields(toml_get(table, "reader"), {"font", "font_weight", "original_weight_adjustment", "font_size_px", "line_height", "margin_x_px", "paragraph_gap_lines", "indent_chars", "justify", "fullscreen_reading", "original_epub", "txt_reflow", "page_notes", "heading_font"}, "reader", diagnostic) ||
         !allowed_fields(toml_get(table, "display"), {"refresh_preset", "balanced_full_refresh_pages", "fast_full_refresh_pages"}, "display", diagnostic) ||
         !allowed_fields(toml_get(table, "library"), {"roots", "view", "sort", "folders", "home", "flat"}, "library", diagnostic) ||
         !allowed_fields(toml_get(table, "dictionary"), {"enabled"}, "dictionary", diagnostic) ||
@@ -135,6 +135,15 @@ bool apply(toml_datum_t table, bool book, ReaderSettings& settings, ConfigDiagno
         diagnostic.detail = "expected a boolean";
         if (value.type != TOML_BOOLEAN) return false;
         settings.justify = value.u.boolean;
+    }
+
+    value = toml_seek(table, "reader.heading_font");
+    if (value.type != TOML_UNKNOWN) {
+        diagnostic.field = "reader.heading_font";
+        diagnostic.detail = "expected \"\", \"builtin\" or a relative font path";
+        if (value.type == TOML_STRING && value.u.str.len == 0) settings.heading_font.clear();
+        else if (!string_value(value, settings.heading_font) ||
+            (settings.heading_font != "builtin" && !store_internal::relative_path(settings.heading_font))) return false;
     }
 
     value = toml_seek(table, "reader.page_notes");
@@ -447,6 +456,7 @@ SettingValues setting_values(const ReaderSettings& values, bool global = false) 
             {"reader.justify", values.justify ? "true" : "false"},
             {"reader.fullscreen_reading", values.fullscreen_reading ? "true" : "false"},
             {"reader.page_notes", values.page_notes ? "true" : "false"},
+            {"reader.heading_font", quoted(values.heading_font)},
             {"display.refresh_preset", quoted(values.refresh_preset)},
             {"display.balanced_full_refresh_pages", std::to_string(values.balanced_full_refresh_pages)},
             {"display.fast_full_refresh_pages", std::to_string(values.fast_full_refresh_pages)}};

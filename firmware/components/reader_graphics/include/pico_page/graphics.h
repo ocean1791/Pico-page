@@ -150,8 +150,12 @@ private:
 struct AuthorFonts {
     std::vector<std::unique_ptr<Font>> faces;
     std::function<void()> close_input;
+    /** Fork: one-based slot of the reader-chosen chapter-title face, or 0; keep holds its font bytes. */
+    std::uint8_t heading_slot = 0;
+    std::shared_ptr<const void> keep;
+    std::string heading_key;  // the chapter-title font this set was prepared for
     void release_io() const { if (close_input) close_input(); }
-    void clear() { faces.clear(); close_input = {}; }
+    void clear() { faces.clear(); close_input = {}; heading_slot = 0; keep.reset(); heading_key.clear(); }
 };
 /** Borrows the font set and releases its input handle on destruction. */
 struct AuthorFontIo {
@@ -181,6 +185,10 @@ struct LayoutSpec {
     bool starts_in_paragraph = false;
     int original_weight_adjustment = 0;
     bool page_notes = false;  // Fork: footnotes at the page bottom.
+    /** Fork: paragraphs starting at these sorted offsets have no first-line indent (simplified layout only). */
+    const std::vector<std::uint32_t>* flush_paragraphs = nullptr;
+    /** Fork: Latin quotes and end punctuation of justified lines hang into the margins. Drawing only; breaks are unchanged. */
+    bool hanging_punctuation = false;
 };
 
 struct PositionedGlyph {

@@ -76,6 +76,16 @@ graphics::Page plan_content(graphics::Font& font, const Chapter& source, std::si
                             const std::function<bool()>& stop = {}, const graphics::AuthorFonts* fonts = nullptr);
 graphics::AuthorFonts prepare_embedded_fonts(const FileStore& store, EpubDocument& document, const Chapter& chapter,
     bool& stable, const std::function<bool()>& stop = {});
+/**
+ * Fork: chapter-title font chosen by the reader. Empty for the body font, kBuiltinHeadingFont for the
+ * built-in Literata, otherwise an absolute font file path. Every prepared AuthorFonts then carries it.
+ */
+inline constexpr char kBuiltinHeadingFont[] = "builtin:literata";
+void set_heading_font(const std::string& path);
+/** Fork: re-attaches the chapter-title face after the reader's choice changed; author faces are kept. */
+void refresh_heading_face(graphics::AuthorFonts& fonts);
+/** Fork: the built-in serif interface font (Literata subset with Vietnamese), defined in app.cpp. */
+const unsigned char* builtin_serif_font(std::size_t& size);
 
 std::string image_cache_key(const std::string& book_id, const std::string& resource, const graphics::LayoutSpec& spec);
 std::string page_image_cache_key(const std::string& book_id, const graphics::Page& page, const graphics::LayoutSpec& spec);

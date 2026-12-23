@@ -1552,5 +1552,11 @@
   "星期日": "Sunday",
   "页底注释": "Footnotes at page bottom",
   "点按继续阅读 ›": "Tap to read more ›",
-  "点按任意处关闭": "Tap anywhere to close"
+  "点按任意处关闭": "Tap anywhere to close",
+  "电量过低，已自动关机。请充电后再开机。": "Battery low. The reader turned itself off. Charge it, then turn it on again. ",
+  "紧凑": "Compact",
+  "宽松": "Airy",
+  "章节标题字体": "Chapter title font",
+  "同正文": "Same as body",
+  "适中": "Balanced"
 }

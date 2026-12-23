@@ -166,8 +166,12 @@ void ReaderApp::Impl::reading_header(bool panel) {
         draw_battery_icon(column_left + device_column_width / 2, bottom_row_center);
         const bool present = !page_bookmarks().empty();
         canvas.line(bookmark_cell_left, 16, bookmark_cell_left, 87, 12, 2);
-        bookmark_ribbon(bookmark_cell_left + 50, 14, 38, present);
-        center(present ? tr("删书签") : tr("加书签"), bookmark_cell_left, 62, 684 - bookmark_cell_left, 20);
+        // Fork: icon only, larger and centred in the header, with a 3 px outline; the whole cell stays tappable.
+        if (picco()) bookmark_ribbon(bookmark_cell_left + (684 - bookmark_cell_left) / 2, 26, 52, present, 16, 15, 3);
+        else {
+            bookmark_ribbon(bookmark_cell_left + 50, 14, 38, present);
+            center(present ? tr("删书签") : tr("加书签"), bookmark_cell_left, 62, 684 - bookmark_cell_left, 20);
+        }
         hits.push_back({bookmark_cell_left, 0, 684 - bookmark_cell_left, 104, BookmarkToggle});
     }
     if (picco()) dotted_rule(0, 683, 103, kPiccoRule);  // Fork: light dotted edge under the reading header.

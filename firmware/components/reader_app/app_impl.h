@@ -19,6 +19,7 @@
 #include "pico_page/provision.h"
 #include "pico_page/store.h"
 #include "pico_page/update.h"
+#include <limits>
 #include <algorithm>
 #include <array>
 #include <chrono>
@@ -183,6 +184,10 @@ enum Control {
     ContentsToc,
     ContentsBookmarks,
     PageNotesToggle,
+    TypoPresetCompact,
+    TypoPresetBalanced,
+    TypoPresetAiry,
+    HeadingFontChoice,
     EntryBase = 128,
     TocBase = 1000,
     TocToggleBase = 10000,
@@ -334,6 +339,16 @@ struct ReaderApp::Impl final : DisplayBackend {
     std::function<StatisticsClock()> statistics_test_clock;
 #endif
     std::uint64_t statistics_milliseconds() const;
+    // Fork: progress is saved after a long reading pause, a chapter change or this many page turns.
+    static constexpr unsigned kSaveEveryPages = 10;
+    unsigned pages_since_save = 0;
+    // Fork: statistics commits wait for a real pause in reading (or a backlog), not one second after a save.
+    static constexpr std::int64_t kStatisticsCommitIdleMs = 15000;
+    static constexpr std::size_t kStatisticsCommitBacklog = 10;
+    std::int64_t runtime_idle_ms = std::numeric_limits<std::int64_t>::max();
+    bool statistics_commit_paused_ok() const {
+        return runtime_idle_ms >= kStatisticsCommitIdleMs || statistics_collector.pending_count() >= kStatisticsCommitBacklog;
+    }
     void defer_statistics_commit() { statistics_commit_after_ms = statistics_milliseconds() + background_idle_ms; }
     StatisticsClock statistics_now() const;
     void adopt_timezone_offset(int offset_minutes);
@@ -877,10 +892,10 @@ struct ReaderApp::Impl final : DisplayBackend {
         }
         return found;
     }
-    void bookmark_ribbon(int cx, int top, int height, bool filled) {
-        // Fork: even 2 px outline on every side; the V notch edges are 3 px wide horizontally so that
+    void bookmark_ribbon(int cx, int top, int height, bool filled, int half = 12, int notch = 12, int side = 2) {
+        // Fork: even outline on every side; the V notch edges are about side*sqrt(2) wide horizontally so that
         // their diagonal stroke matches the straight sides. Filled ribbons keep a gray body inside it.
-        constexpr int half = 12, notch = 12, side = 2, diagonal = 3;
+        const int diagonal = (side * 1414 + 500) / 1000;
         for (int y = 0; y < height; ++y) {
             const int cut = y < height - notch ? -1 : y - (height - notch);
             for (int x = -half; x < half; ++x) {
@@ -1408,6 +1423,7 @@ struct ReaderApp::Impl final : DisplayBackend {
         if (!async_content) { if (!persist()) error(message); return; }
         if (save_job) return;
         saving_request = session.request_save();
+        if (saving_request) pages_since_save = 0;
         if (!saving_request && (!session.visible_record() || last_recorded == book_path || recent_save_failed)) return;
         if (cover_job && cover_job->request.generation == cover_generation) {
             ++cover_generation;
@@ -1435,6 +1451,7 @@ struct ReaderApp::Impl final : DisplayBackend {
         auto request = session.request_save();
         if (!request)
             return !session.needs_save() && bookmark_stored;
+        pages_since_save = 0;
         const StageTimer timer{"progress_commit", 0};
         const auto result = store.save_progress(book_path, request->record);
         const bool okay =
@@ -1953,7 +1970,7 @@ struct ReaderApp::Impl final : DisplayBackend {
         const auto &applied = edit_snapshot.config.settings;
         return reset_overrides || draft.original_epub != applied.original_epub || draft.txt_reflow != applied.txt_reflow ||
             draft.original_weight_adjustment != applied.original_weight_adjustment || draft.justify != applied.justify ||
-            draft.fullscreen_reading != applied.fullscreen_reading || draft.page_notes != applied.page_notes || draft.font != applied.font || draft.font_weight != applied.font_weight || draft.font_size_px != applied.font_size_px ||
+            draft.fullscreen_reading != applied.fullscreen_reading || draft.page_notes != applied.page_notes || draft.heading_font != applied.heading_font || draft.font != applied.font || draft.font_weight != applied.font_weight || draft.font_size_px != applied.font_size_px ||
             draft.line_height != applied.line_height || draft.margin_x_px != applied.margin_x_px ||
             draft.paragraph_gap_lines != applied.paragraph_gap_lines || draft.indent_chars != applied.indent_chars;
     }
@@ -2145,7 +2162,16 @@ struct ReaderApp::Impl final : DisplayBackend {
         const int bottom = cfg.fullscreen_reading ? 1216 - fullscreen_margin_y_px : footer_top;
         auto spec = layout(cfg, return_bar ? 144 : reading_top(cfg), bottom);
         spec.bleed_to_screen_top = cfg.fullscreen_reading && !return_bar;
+        spec.hanging_punctuation = true;  // Fork (B3): drawing only, page breaks are unchanged.
+        const auto heading = heading_font_path(cfg);
+        set_heading_font(heading);
+        if (author_fonts.heading_key != heading && !author_fonts_released) refresh_heading_face(author_fonts);
         return spec;
+    }
+    std::string heading_font_path(const ReaderSettings& cfg) const {
+        if (cfg.heading_font.empty() || txt_name(book_path)) return {};
+        if (cfg.heading_font == "builtin") return kBuiltinHeadingFont;
+        return root + "/" + cfg.heading_font;
     }
     graphics::LayoutSpec layout(const ReaderSettings &cfg, int top, int bottom) {
         graphics::LayoutSpec spec;
@@ -2530,12 +2556,14 @@ struct ReaderApp::Impl final : DisplayBackend {
                       spec.left, spec.top, spec.width, spec.height, spec.font_px, spec.line_height,
                       spec.indent_chars, spec.paragraph_gap, spec.bleed_to_screen_top, spec.txt_reflow, spine.size());
         pages_name = page_index_cache_name();
-        const auto revision = spec.original_epub ? ":original-pagination-v9\n" :
-            txt_name(book_path) ? ":txt-pagination-v8\n" : ":pagination-v9\n";
+        // Fork v10: book-style chapter openings and flush paragraphs after titles and scene breaks.
+        const auto revision = spec.original_epub ? ":original-pagination-v10\n" :
+            txt_name(book_path) ? ":txt-pagination-v8\n" : ":pagination-v10\n";
         pages_header = std::string(kPageIndexSignature) + revision_for(book_path, document.metadata()) + revision + book_path + "\n" + font_file + "\n" + geometry +
             document.metadata().book_id + "\n" + font_identity + "\n";
         if (spec.justify) pages_header += "justify\n";
         if (spec.page_notes) pages_header += "page-notes\n";
+        if (!settings.heading_font.empty() && !txt_name(book_path)) pages_header += "heading-font " + settings.heading_font + "\n";
         if (async_content) { pages_cache_pending = true; return; }
         if (auto cached = read_page_cache(store, pages_name, pages_header, spine)) adopt_pages(std::move(*cached));
     }
@@ -2908,6 +2936,21 @@ struct ReaderApp::Impl final : DisplayBackend {
     bool light_available(const ReaderSettings &values) const {
         auto light = values; light.font_weight = "light";
         return values.font_size_px >= 34 && (weight_font(light) != values.font || values.font.find("-Light.") != std::string::npos);
+    }
+    // Fork (C1): three typography presets. "Balanced" is the owner's own reading setup on the device.
+    struct TypoPreset { int font_px; double line_height; int margin_px; double gap_lines; };
+    static constexpr std::array<TypoPreset, 3> kTypoPresets{{{23, 1.45, 12, 0.2}, {25, 1.6, 18, 0.4}, {28, 1.65, 28, 0.6}}};
+    static bool preset_matches(const ReaderSettings& cfg, const TypoPreset& preset, bool original) {
+        return cfg.font_size_px == preset.font_px && cfg.margin_x_px == preset.margin_px &&
+               (original || (std::abs(cfg.line_height - preset.line_height) < 0.001 &&
+                             std::abs(cfg.paragraph_gap_lines - preset.gap_lines) < 0.001));
+    }
+    static void apply_preset(ReaderSettings& cfg, const TypoPreset& preset) {
+        cfg.font_size_px = preset.font_px; cfg.line_height = preset.line_height;
+        cfg.margin_x_px = preset.margin_px; cfg.paragraph_gap_lines = preset.gap_lines;
+    }
+    std::string heading_font_name(const std::string& font) const {
+        return font.empty() ? tr("同正文") : font == "builtin" ? std::string("Literata") : font_name(font);
     }
     std::string font_name(const std::string &font) const {
         return font.find("WenKai") != std::string::npos     ? tr("文楷")

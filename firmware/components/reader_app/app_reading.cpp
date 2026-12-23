@@ -729,6 +729,7 @@ bool ReaderApp::Impl::show_page(std::size_t start, bool reverse_page_effect, Pag
     // mid-chapter; the page interval still applies inside long chapters.
     const bool chapter_started = cleaned_chapter_path != book_path || cleaned_chapter_index != chapter_index;
     cleaned_chapter_path = book_path; cleaned_chapter_index = chapter_index;
+    ++pages_since_save;
     const auto token = session.request_page(
         anchor, (settings.refresh_preset == "clear" || (chapter_started && body_updates > 0) ||
                  (refresh_interval(settings) > 0 &&

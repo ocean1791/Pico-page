@@ -146,13 +146,17 @@ static void original_layout_test(const fs::path& fixtures, const fs::path& font)
     Chapter long_text;
     assert(document.load_chapter(1, long_text, error, ChapterLoad::Reading));
     graphics::LayoutSpec reading;
-    const auto filled = plan_content(body, long_text, 0, reading, true);
-    const auto natural = graphics::layout_page(body, long_text.text, 0, reading, true);
+    // Fork: the chapter's opening page drops its title (B1); bottom filling is checked on the following page.
+    const auto opening = plan_content(body, long_text, 0, reading, true);
+    assert(opening.error.empty() && opening.lines.front().top >= reading.top + reading.height / 5);
+    const auto next = readable_offset(long_text, opening.end);
+    const auto filled = plan_content(body, long_text, next, reading, true);
+    const auto natural = graphics::layout_page(body, long_text.text, next, reading, true);
     assert(filled.error.empty() && filled.end == natural.end && filled.end < long_text.text.size());
     assert(filled.lines.front().top == natural.lines.front().top);
     assert(natural.lines.back().bottom < reading.top + reading.height &&
            filled.lines.back().bottom == reading.top + reading.height);
-    assert(plan_content(body, long_text, 0, reading, false).end == filled.end);
+    assert(plan_content(body, long_text, next, reading, false).end == filled.end);
 }
 
 static void original_epub_test(const fs::path& root, const fs::path& fixtures, const fs::path& font) {
@@ -330,7 +334,7 @@ static void original_epub_test(const fs::path& root, const fs::path& fixtures, c
     const auto pages = root / "PicoPage/cache/pages-original";
     const auto cache = fs::directory_iterator(pages)->path();
     auto old_pages = read(cache);
-    const std::string current_revision = ":original-pagination-v9\n";
+    const std::string current_revision = ":original-pagination-v10\n";
     assert(old_pages.find(current_revision) != std::string::npos);
     old_pages.replace(old_pages.find(current_revision), current_revision.size(), ":original-pagination-v6\n");
     old_pages.resize(old_pages.size() - 32);

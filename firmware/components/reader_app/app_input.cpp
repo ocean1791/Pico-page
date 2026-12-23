@@ -1364,6 +1364,23 @@ void ReaderApp::Impl::control(int id, PageTurnOrigin turn_origin) {
         reset_overrides = false;
         draw_typography();
         break;
+    case TypoPresetCompact:
+    case TypoPresetBalanced:
+    case TypoPresetAiry:
+        apply_preset(draft, kTypoPresets[id - TypoPresetCompact]);
+        reset_overrides = false;
+        draw_typography();
+        break;
+    case HeadingFontChoice: {
+        // Fork: tap cycles body font -> built-in Literata -> each font on the card.
+        std::vector<std::string> choices{"", "builtin"};
+        for (const auto& font : fonts) if (font != draft.font) choices.push_back(font);
+        auto at = std::find(choices.begin(), choices.end(), draft.heading_font);
+        draft.heading_font = at == choices.end() || std::next(at) == choices.end() ? choices.front() : *std::next(at);
+        reset_overrides = false;
+        draw_typography();
+        break;
+    }
     case PageNotesToggle:
         draft.page_notes = !draft.page_notes;
         reset_overrides = false;

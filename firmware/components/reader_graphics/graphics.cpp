@@ -1255,6 +1255,12 @@ Page layout_page(Font& font, std::u32string_view text, std::size_t start, const 
         if (paragraph_start) {
             if (styles) indent = styles->indent_px;
             else if (!source_indented) indent = spec.indent_chars * spec.font_px;
+            // Fork: the first paragraph after a chapter title or a scene break starts flush left.
+            if (spec.flush_paragraphs && !spec.flush_paragraphs->empty() && !source_indented && indent > 0) {
+                const auto& flush = *spec.flush_paragraphs;
+                const auto at = std::upper_bound(flush.begin(), flush.end(), static_cast<std::uint32_t>(cursor));
+                if (at != flush.begin() && cursor - *std::prev(at) <= 4) indent = 0;
+            }
         }
         MeasuredLine line;
         line.width = indent;
@@ -1374,11 +1380,36 @@ Page layout_page(Font& font, std::u32string_view text, std::size_t start, const 
         // Fork: justified lines always reach both margins exactly. Upstream capped the
         // expansion of Latin lines at one extra space per gap, which left Vietnamese
         // lines visibly short of the right margin.
-        const int remaining = justify
+        const int base_remaining = justify
             ? (english_line ? line.remaining_width(spec.width)
                             : std::max(0, line.remaining_width(spec.width)))
             : std::max(0, spec.width - line.width);
-        int x = spec.left + indent;
+        // Fork (B3): optical margins. An opening quote at the start of a flush line and a small closing mark
+        // at the end of a justified line hang into the margin. Only drawing moves; line breaks are unchanged.
+        int hang_left = 0, hang_right = 0;
+        if (collect && spec.hanging_punctuation && alignment == TextAlign::Justify && !line.east_asian) {
+            const auto mark_advance = [&](std::size_t i, char32_t scalar) {
+                const auto format = glyph_style(i);
+                auto& face = font_for_slot(font, fonts, select_slot(format.font_families, scalar));
+                if (format.omitted || format.hidden || !prepare_size(face, format.font_px)) return 0;
+                const int width = face.advance(scalar);
+                return std::clamp(width, 0, std::min(spec.left - 2, spec.font_px * 3 / 5));
+            };
+            if (indent == 0 && indent_end < end && !layout_text.suppressed(indent_end)) {
+                const auto first = layout_text.at(indent_end);
+                if (first == U'\u201C' || first == U'\u2018' || first == U'"' || first == U'\'' || first == U'\u00AB')
+                    hang_left = mark_advance(indent_end, first);
+            }
+            if (justify && line.content_end > indent_end && !layout_text.suppressed(line.content_end - 1)) {
+                const auto last = layout_text.at(line.content_end - 1);
+                if (last == U'.' || last == U',' || last == U'\u201D' || last == U'\u2019' || last == U'"' || last == U'\'' ||
+                    last == U'\u00BB' || last == U'-' || last == U'\u2010')
+                    hang_right = mark_advance(line.content_end - 1, last);
+            }
+            if (!page.error.empty()) break;
+        }
+        const int remaining = (justify ? base_remaining + hang_left + hang_right : base_remaining);
+        int x = spec.left + indent - hang_left;
         if (alignment == TextAlign::Center) x += remaining / 2;
         if (alignment == TextAlign::Right) x += remaining;
         int gaps = 0;
