@@ -1,9 +1,23 @@
 #include "app_impl.h"
 #include "ui_serif_font.h"
+#include "book_fonts.h"
 #include "pico_page/clock_time.h"
 
 namespace pico_page {
 const unsigned char* builtin_serif_font(std::size_t& size) { size = sizeof(kUiSerifFont); return kUiSerifFont; }
+const unsigned char* builtin_title_font(std::size_t& size) { size = sizeof(kTitleFont); return kTitleFont; }
+
+bool ReaderApp::Impl::install_reading_font(const std::string& path) const {
+    if (path != kBundledReadingFont || !card_available) return false;
+    const std::string target = root + "/" + path, partial = target + ".part";
+    FILE* file = std::fopen(partial.c_str(), "wb");
+    if (!file) return false;
+    bool okay = std::fwrite(kVollkornFont, 1, sizeof(kVollkornFont), file) == sizeof(kVollkornFont);
+    okay = std::fclose(file) == 0 && okay;
+    okay = okay && std::rename(partial.c_str(), target.c_str()) == 0;
+    if (!okay) std::remove(partial.c_str());
+    return okay;
+}
 
 void ReaderApp::Impl::poll_save() {
     if (!save_job) return;
@@ -69,7 +83,8 @@ void ReaderApp::Impl::apply_typography() {
     const auto effective = store.load_settings(book_path).settings;
     const bool layout_changed = effective.original_epub != settings.original_epub ||
         effective.txt_reflow != settings.txt_reflow || effective.fullscreen_reading != settings.fullscreen_reading ||
-        effective.page_notes != settings.page_notes || effective.heading_font != settings.heading_font ||
+        effective.page_notes != settings.page_notes || effective.page_number != settings.page_number ||
+        effective.book_opening != settings.book_opening || effective.heading_font != settings.heading_font ||
         effective.original_weight_adjustment != settings.original_weight_adjustment || effective.justify != settings.justify ||
         effective.font != settings.font ||
         effective.font_weight != settings.font_weight ||

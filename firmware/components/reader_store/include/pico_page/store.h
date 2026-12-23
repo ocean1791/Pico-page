@@ -139,6 +139,12 @@ struct ReaderSettings {
     bool original_epub = true;
     bool txt_reflow = false;
     bool page_notes = true;  // Fork: footnotes at the page bottom.
+#ifdef ESP_PLATFORM
+    // Fork: device builds open chapters with a light title and a drop cap, and number full-screen pages.
+    bool book_opening = true, page_number = true;
+#else
+    bool book_opening = false, page_number = false;
+#endif
     // Fork: chapter-title font. Empty = body font, "builtin" = built-in Literata, else a relative font path.
     std::string heading_font;
 #ifdef ESP_PLATFORM

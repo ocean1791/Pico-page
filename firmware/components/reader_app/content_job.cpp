@@ -504,7 +504,11 @@ void spread_bottom_slack(graphics::Page& page, const graphics::LayoutSpec& spec)
     for (auto& glyph : page.glyphs) {
         const auto line = std::upper_bound(page.lines.begin(), page.lines.end(), glyph.index,
             [](std::size_t index, const graphics::TextLine& item) { return index < item.start; });
-        if (line != page.lines.begin()) glyph.baseline += shift(std::prev(line)->top);
+        if (line == page.lines.begin()) continue;
+        // Fork: a drop cap belongs to its first row but stands on the last row beside it.
+        const auto own = std::prev(line);
+        const bool initial = page.initial_rows > 1 && glyph.index == page.initial_start && page.lines.end() - own >= page.initial_rows;
+        glyph.baseline += shift((initial ? own + (page.initial_rows - 1) : own)->top);
     }
     for (auto& line : page.lines) {
         const int offset = shift(line.top);
@@ -607,31 +611,37 @@ bool chapter_opening(const Chapter& source, std::vector<TextBlock>::const_iterat
         if (it->kind != BlockKind::Image) return false;
     return true;
 }
-// Fork: "Chương 1: Tên chương" is set as two centred lines, a small "Chương 1" label above the title.
-// Returns the label end (the separator) and sets title_start, or returns 0 when the heading has no such label.
-std::size_t chapter_label_split(const std::u32string& text, const TextBlock& block, std::size_t& title_start) {
+char32_t lower_latin(char32_t c) {
+    if ((c >= U'A' && c <= U'Z') || (c >= 0xC0 && c <= 0xDE && c != 0xD7)) return c + 32;
+    if ((c >= 0x100 && c <= 0x137) || (c >= 0x14A && c <= 0x177) || (c >= 0x1EA0 && c <= 0x1EF9)) return c | 1;
+    return c == 0x1A0 ? 0x1A1 : c == 0x1AF ? 0x1B0 : c;
+}
+// Fork: true when the block starts with "Chương", "Phần"... and a space; number is where its number begins.
+bool chapter_label_word(const std::u32string& text, const TextBlock& block, std::size_t& number) {
     const auto end = std::min<std::size_t>(block.end, text.size());
     auto i = static_cast<std::size_t>(block.begin);
     const auto space = [](char32_t c) { return c == U' ' || c == 0xA0 || c == U'\t' || c == U'\n' || c == U'\r'; };
     while (i < end && space(text[i])) ++i;
-    static const std::u32string words[] = {U"chương", U"chapter", U"phần", U"hồi", U"quyển", U"tập", U"part", U"book", U"kỳ", U"bài"};
-    std::size_t word_end = 0;
-    for (const auto& word : words) {
-        if (end - i < word.size() + 2) continue;
-        bool same = true;
-        for (std::size_t k = 0; k < word.size() && same; ++k) {
-            char32_t c = text[i + k];
-            if (c >= U'A' && c <= U'Z') c += 32;
-            else if (c == U'Ư') c = U'ư'; else if (c == U'Ơ') c = U'ơ'; else if (c == U'Ầ') c = U'ầ';
-            else if (c == U'Ồ') c = U'ồ'; else if (c == U'Ể') c = U'ể'; else if (c == U'Ậ') c = U'ậ'; else if (c == U'Ỳ') c = U'ỳ';
-            same = c == word[k];
-        }
-        if (same && space(text[i + word.size()])) { word_end = i + word.size(); break; }
+    static const std::u32string_view words[] = {U"chương", U"chapter", U"phần", U"hồi", U"quyển", U"tập", U"part", U"book", U"kỳ", U"bài"};
+    for (const auto word : words) {
+        if (end - i < word.size() + 2 || !space(text[i + word.size()])) continue;
+        if (!std::equal(word.begin(), word.end(), text.begin() + static_cast<std::ptrdiff_t>(i),
+                        [](char32_t a, char32_t b) { return a == lower_latin(b); })) continue;
+        i += word.size();
+        while (i < end && space(text[i])) ++i;
+        number = i;
+        return i < end;
     }
-    if (!word_end) return 0;
-    i = word_end;
-    while (i < end && space(text[i])) ++i;
-    const auto number = i;
+    return false;
+}
+// Fork: "Chương 1: Tên chương" is set as two centred lines, a small "Chương 1" label above the title.
+// Returns the label end (the separator) and sets title_start, or returns 0 when the heading has no such label.
+std::size_t chapter_label_split(const std::u32string& text, const TextBlock& block, std::size_t& title_start) {
+    std::size_t number = 0;
+    if (!chapter_label_word(text, block, number)) return 0;
+    const auto end = std::min<std::size_t>(block.end, text.size());
+    const auto space = [](char32_t c) { return c == U' ' || c == 0xA0 || c == U'\t' || c == U'\n' || c == U'\r'; };
+    auto i = number;
     while (i < end && !space(text[i]) && text[i] != U':' && text[i] != U'.' && text[i] != U'-' &&
            text[i] != 0x2013 && text[i] != 0x2014 && i - number < 12) ++i;
     if (i == number) return 0;
@@ -644,6 +654,99 @@ std::size_t chapter_label_split(const std::u32string& text, const TextBlock& blo
     title_start = i;
     return label_end;
 }
+// Fork: scene breaks are centred in EPUB text; plain text keeps its own line structure.
+bool centred_break(const Chapter& source, const TextBlock& block) {
+    return !source.resource.empty() && source.resource != "text" && block.kind == BlockKind::Paragraph &&
+           scene_break_text(source.text, block);
+}
+bool has_scene_break(const Chapter& source) {
+    if (source.scene_break_ready < 0)
+        source.scene_break_ready = std::any_of(source.blocks.begin(), source.blocks.end(),
+            [&](const TextBlock& block) { return centred_break(source, block); });
+    return source.scene_break_ready > 0;
+}
+// Fork: a heading that is nothing but "Chương 4" or "Phần Hai"; the name follows in the next block.
+bool label_only(const std::u32string& text, const TextBlock& block) {
+    std::size_t number = 0;
+    if (!chapter_label_word(text, block, number)) return false;
+    static const std::u32string_view words[] = {U"một", U"hai", U"ba", U"bốn", U"tư", U"năm", U"lăm", U"sáu", U"bảy", U"bẩy", U"tám",
+        U"chín", U"mười", U"mươi", U"mốt", U"nhất", U"nhì", U"thứ", U"one", U"two", U"three", U"four", U"five", U"six", U"seven",
+        U"eight", U"nine", U"ten", U"eleven", U"twelve"};
+    const auto end = std::min<std::size_t>(block.end, text.size());
+    const auto space = [](char32_t c) { return c == U' ' || c == 0xA0 || c == U'\t' || c == U'\n' || c == U'\r'; };
+    unsigned tokens = 0;
+    for (auto i = number; i < end;) {
+        if (space(text[i])) { ++i; continue; }
+        std::u32string token;
+        bool digits = true, roman = true;
+        while (i < end && !space(text[i]) && token.size() < 12) {
+            const char32_t c = text[i++];
+            if (c == U'.' && (i >= end || space(text[i]))) break;
+            digits = digits && c >= U'0' && c <= U'9';
+            roman = roman && std::u32string_view(U"IVXLCDM").find(c) != std::u32string_view::npos;
+            token += lower_latin(c);
+        }
+        if (token.empty() || (!digits && !roman && std::find(std::begin(words), std::end(words), token) == std::end(words))) return false;
+        ++tokens;
+    }
+    return tokens > 0 && tokens <= 4;
+}
+char32_t upper_latin(char32_t c) {
+    if ((c >= U'a' && c <= U'z') || (c >= 0xE0 && c <= 0xFE && c != 0xF7)) return c - 32;
+    if ((c >= 0x100 && c <= 0x137) || (c >= 0x14A && c <= 0x177) || c == 0x1A1 || (c >= 0x1EA0 && c <= 0x1EF9))
+        return c == 0x131 ? U'I' : c == 0x1A1 ? 0x1A0 : c & ~char32_t{1};
+    return c == 0x1B0 ? 0x1AF : c;
+}
+bool capital_latin(char32_t c) {
+    return (c >= U'A' && c <= U'Z') || (c >= 0xC0 && c <= 0xDE && c != 0xD7) || c == 0x102 || c == 0x110 || c == 0x128 ||
+           c == 0x168 || c == 0x1A0 || c == 0x1AF || (c >= 0x1EA0 && c <= 0x1EF9 && !(c & 1));
+}
+constexpr int kInitialRows = 3, kInitialMaxPx = 210;  // the glyph bitmap must stay well inside the face's 48 KB cache
+/**
+ * Fork: a drop cap over the first three lines of a chapter's opening paragraph. Returns false, leaving
+ * the paragraph to the ordinary path, for dialogue, short paragraphs, very large text or no room.
+ */
+bool plan_initial(graphics::Font& font, const std::u32string& text, const TextBlock& block, std::size_t cursor, int top, int bottom,
+                  const graphics::LayoutSpec& spec, const std::function<bool()>& stop, const graphics::AuthorFonts* fonts,
+                  graphics::Page& section) {
+    const auto end = std::min<std::size_t>(block.end, text.size());
+    const auto blank = [](char32_t c) { return c == U' ' || c == 0xA0 || c == U'\t' || c == U'\n' || c == U'\r'; };
+    while (cursor < end && blank(text[cursor])) ++cursor;
+    const std::uint8_t slot = fonts ? fonts->heading_slot : 0;
+    if (cursor + 40 > end || !slot || !capital_latin(text[cursor]) || (text[cursor + 1] >= 0x300 && text[cursor + 1] <= 0x36F) ||
+        bottom - top < kInitialRows * spec.line_height) return false;
+    auto& face = graphics::font_for_slot(font, fonts, slot);
+    int body_cap = 0, rows = 0;
+    constexpr int probe = 100;
+    // The face's capital height never changes, so it is measured once instead of at every chapter.
+    static thread_local std::pair<std::string, int> measured;
+    if (&face != &font && (measured.second <= 0 || measured.first != fonts->heading_key)) {
+        int height = 0;
+        if (!face.set_pixel_size(probe) || !face.ink_rows(U'H', height, rows)) return false;
+        measured = {fonts->heading_key, height};
+    }
+    const int face_cap = measured.second;
+    if (&face == &font || !face.contains(text[cursor]) || !font.set_pixel_size(spec.font_px) || !font.ink_rows(U'H', body_cap, rows) ||
+        face_cap < probe / 3) return false;
+    const int px = (((kInitialRows - 1) * spec.line_height + body_cap) * probe + face_cap / 2) / face_cap;
+    if (px > kInitialMaxPx || !face.set_pixel_size(px)) return false;
+    const int advance = face.advance(text[cursor]);
+    const int room = advance + std::max(3, spec.font_px / 6);
+    if (advance <= 0 || room > spec.width / 3) return false;
+    auto from = cursor + 1;
+    while (from < end && blank(text[from])) ++from;
+    graphics::LayoutSpec part = spec;
+    part.top = top; part.height = kInitialRows * spec.line_height;
+    part.left += room; part.width -= room;
+    part.indent_chars = 0; part.flush_paragraphs = nullptr; part.starts_in_paragraph = true;
+    section = graphics::layout_page(font, std::u32string_view(text).substr(0, end), from, part, true, stop);
+    if (!section.error.empty() || section.lines.size() != kInitialRows) return false;
+    section.start = section.lines.front().start = cursor;
+    graphics::PositionedGlyph initial{text[cursor], cursor, spec.left - px / 40, section.lines.back().baseline, px, advance};
+    initial.font_slot = slot;
+    section.glyphs.insert(section.glyphs.begin(), initial);
+    return true;
+}
 graphics::Page plan_page_rows(graphics::Font& font, const Chapter& source, std::size_t start,
                               graphics::LayoutSpec spec, bool collect, const std::function<bool()>& stop,
                               const graphics::AuthorFonts* fonts) {
@@ -653,7 +756,8 @@ graphics::Page plan_page_rows(graphics::Font& font, const Chapter& source, std::
     }
     spec.starts_in_paragraph = source.starts_in_paragraph;
     if (const auto& flush = flush_paragraphs(source); !flush.empty()) spec.flush_paragraphs = &flush;
-    const bool styled = !source.toc_breaks.empty() || !source.images.empty() || (source.notes.enabled && !source.notes.bodies.empty()) || std::any_of(source.blocks.begin(), source.blocks.end(),
+    const bool breaks_scenes = has_scene_break(source);
+    const bool styled = breaks_scenes || !source.toc_breaks.empty() || !source.images.empty() || (source.notes.enabled && !source.notes.bodies.empty()) || std::any_of(source.blocks.begin(), source.blocks.end(),
         [](const TextBlock& block) { return block.kind == BlockKind::Heading; }) ||
         (!source.blocks.empty() && title_role(source, source.blocks.begin()) != TitleRole::None);
     const auto* soft_breaks = spec.txt_reflow && !source.txt_soft_breaks.empty() ? &source.txt_soft_breaks : nullptr;
@@ -664,7 +768,9 @@ graphics::Page plan_page_rows(graphics::Font& font, const Chapter& source, std::
     int top = spec.top;
     const int bottom = spec.top + spec.height;
     std::size_t cursor = start;
-    bool opened_chapter = false;
+    bool opened_chapter = false, opening_group = false, named = false, initial_due = false;
+    // Without a chosen title font, the built-in title face is for chapter openings only.
+    const std::uint8_t heading_slot = fonts && spec.heading_font != kBuiltinTitleFont ? fonts->heading_slot : 0;
     // Fork: the page as it was before a chapter label, restored when the title below the label does not fit.
     struct BeforeLabel { bool active = false; std::size_t lines = 0, glyphs = 0; graphics::Page tail; int top = 0; } before_label;
     std::size_t labelled_title = 0;
@@ -699,7 +805,25 @@ graphics::Page plan_page_rows(graphics::Font& font, const Chapter& source, std::
         if (page.end > page.start && cursor <= block->begin + 4 && toc_break(source, *block)) break;
         const auto title = title_role(source, block);
         const bool heading = block->kind == BlockKind::Heading || title == TitleRole::Main;
-        const bool centered = block->kind == BlockKind::Heading || title != TitleRole::None;
+        const bool scene = breaks_scenes && title == TitleRole::None && centred_break(source, *block);
+        const bool centered = block->kind == BlockKind::Heading || title != TitleRole::None || scene;
+        if (scene) initial_due = false;
+        if (initial_due && !centered) {
+            initial_due = false;
+            graphics::Page section;
+            if (latin_paragraph(source.text, *block) &&
+                plan_initial(font, source.text, *block, cursor, top, bottom, spec, stop, fonts, section)) {
+                page.initial_rows = kInitialRows; page.initial_start = section.start;
+                page.lines.insert(page.lines.end(), section.lines.begin(), section.lines.end());
+                page.glyphs.insert(page.glyphs.end(), section.glyphs.begin(), section.glyphs.end());
+                page.end = section.end;
+                page.tail_top = -1;
+                top = section.next_top;
+                if (section.end >= block->end) { top += spec.paragraph_gap; cursor = readable_offset(source, section.end); }
+                else cursor = section.end;
+                continue;
+            }
+        }
         graphics::LayoutSpec part = spec;
         if (heading) {
             part.font_px = std::min(96, std::max(spec.font_px + 2, (spec.font_px * 23 + 10) / 20));
@@ -710,10 +834,24 @@ graphics::Page plan_page_rows(graphics::Font& font, const Chapter& source, std::
             part.paragraph_gap = 0;
             part.justify = false;
         }
-        const bool opening = centered && top == spec.top && chapter_opening(source, block, cursor);
-        if (opening) top += chapter_drop(spec);
-        const int before = centered && top > spec.top && !opening ? spec.font_px / 2 : 0;
-        if (opening) opened_chapter = true;
+        const bool opening = centered && !scene && top == spec.top && chapter_opening(source, block, cursor);
+        if (opening) { top += chapter_drop(spec); opened_chapter = opening_group = page.opening = true; }
+        const bool followed = centered && std::next(block) != source.blocks.end() &&
+            (std::next(block)->kind == BlockKind::Heading || title_role(source, std::next(block)) != TitleRole::None);
+        // Fork: book-style openings set "CHƯƠNG 4" small and the name large and light, in the title face.
+        enum class Light { None, Label, Name } light = Light::None;
+        if (spec.book_opening && opening_group && !scene) {
+            const bool lone_label = label_only(source.text, *block);
+            const bool named_above = block != source.blocks.begin() && label_only(source.text, *std::prev(block));
+            if (lone_label && followed) light = Light::Label;
+            else if (!named && (heading || named_above)) light = Light::Name;
+        }
+        const int before = centered && top > spec.top && !opening ? (light != Light::None ? spec.font_px / 5 : spec.font_px / 2) : 0;
+        if (light == Light::Name) {
+            const auto length = std::min<std::size_t>(block->end, source.text.size()) - cursor;
+            part.font_px = std::min(96, spec.font_px * (length > 90 ? 26 : length > 45 ? 31 : 37) / 20);
+            part.line_height = part.font_px * 32 / 25;
+        }
         if (top + before + part.line_height > bottom && page.end > page.start) { title_moved(cursor); break; }
         part.top = top + before;
         part.height = bottom - part.top;
@@ -724,17 +862,32 @@ graphics::Page plan_page_rows(graphics::Font& font, const Chapter& source, std::
             const auto split = chapter_label_split(source.text, *block, title_start);
             if (split && cursor <= block->begin + 4) {
                 section_end = split; label = true;
+                if (light != Light::None) light = Light::Label;
                 part.font_px = spec.font_px; part.line_height = spec.line_height;
             } else if (split && cursor >= split && cursor < title_start) cursor = title_start;  // never show the separator
         }
         // Fork: centre heading lines.
-        graphics::GlyphStyle title_style{part.font_px, part.line_height, heading && !label};
-        title_style.font_families = fonts ? fonts->heading_slot : 0;  // Fork: reader-chosen chapter-title font.
-        const graphics::StyledLayout heading_format{block->begin, 0, graphics::TextAlign::Center,
+        if (light == Light::Label) {
+            part.font_px = std::max(14, spec.font_px * 4 / 5);
+            part.line_height = part.font_px * 17 / 10;
+        }
+        graphics::GlyphStyle title_style{part.font_px, part.line_height, heading && !label && light == Light::None};
+        title_style.font_families = light != Light::None && fonts ? fonts->heading_slot :
+            scene ? 0 : heading_slot;  // Fork: reader-chosen chapter-title font.
+        const graphics::StyledLayout heading_format{light == Light::Label ? 0 : block->begin, 0, graphics::TextAlign::Center,
             [&](std::size_t) { return title_style; }};
-        auto section = graphics::layout_page(font, std::u32string_view(source.text).substr(0, section_end),
-                                             cursor, part, collect, stop, centered ? &heading_format : nullptr,
-                                             centered ? fonts : nullptr, soft_breaks);
+        graphics::Page section;
+        if (light == Light::Label) {
+            // Capitals keep one scalar each, so the copy maps back to the source by a fixed offset.
+            std::u32string capitals(source.text, cursor, section_end - cursor);
+            for (auto& scalar : capitals) scalar = upper_latin(scalar);
+            section = graphics::layout_page(font, capitals, 0, part, collect, stop, &heading_format, fonts);
+            section.start += cursor; section.end += cursor;
+            for (auto& line : section.lines) { line.start += cursor; line.end += cursor; }
+            for (auto& glyph : section.glyphs) glyph.index += cursor;
+        } else section = graphics::layout_page(font, std::u32string_view(source.text).substr(0, section_end),
+                                               cursor, part, collect, stop, centered ? &heading_format : nullptr,
+                                               centered ? fonts : nullptr, soft_breaks);
         if (!section.error.empty()) { page.error = section.error; break; }
         if (section.end <= cursor) {
             if (page.end == page.start) page.error = "A text line does not fit the page";
@@ -742,11 +895,11 @@ graphics::Page plan_page_rows(graphics::Font& font, const Chapter& source, std::
         }
         const bool complete = section.end == section_end;
         // Fork: more air below the whole title group than between its lines.
-        const bool group_end = centered && !label && (std::next(block) == source.blocks.end() ||
-            (std::next(block)->kind != BlockKind::Heading && title_role(source, std::next(block)) == TitleRole::None));
-        const int after = centered ? (group_end ? (opened_chapter ? spec.line_height : spec.font_px * 2 / 3) : spec.font_px / 4)
-                                   : spec.paragraph_gap;
-        if (centered && page.end > page.start &&
+        const bool group_end = centered && !scene && !label && !followed;
+        const int after = scene ? spec.paragraph_gap + spec.font_px / 2 :
+            centered ? (group_end ? (opened_chapter ? spec.line_height : spec.font_px * 2 / 3) : spec.font_px / 4)
+                     : spec.paragraph_gap;
+        if (centered && !scene && page.end > page.start &&
             (!complete || (std::next(block) != source.blocks.end() &&
                            section.next_top + after + spec.line_height > bottom))) { title_moved(cursor); break; }
         if (label) {
@@ -756,7 +909,7 @@ graphics::Page plan_page_rows(graphics::Font& font, const Chapter& source, std::
             take_tail(before_label.tail, page, true);
             labelled_title = title_start;
         }
-        if (heading && !label) for (auto& glyph : section.glyphs) glyph.bold = true;
+        if (heading && !label && light == Light::None) for (auto& glyph : section.glyphs) glyph.bold = true;
         page.lines.insert(page.lines.end(), section.lines.begin(), section.lines.end());
         page.glyphs.insert(page.glyphs.end(), section.glyphs.begin(), section.glyphs.end());
         page.end = section.end;
@@ -764,6 +917,8 @@ graphics::Page plan_page_rows(graphics::Font& font, const Chapter& source, std::
         top = section.next_top;
         if (!complete) break;
         top += after;
+        named = named || light == Light::Name;
+        if (group_end && opening_group) { opening_group = false; initial_due = spec.book_opening; }
         cursor = label ? title_start : readable_offset(source, section.end);
     }
     page.next_top = top;
@@ -981,6 +1136,7 @@ void attach_heading_face(graphics::AuthorFonts& fonts) {
     const unsigned char* data = nullptr;
     std::size_t size = 0;
     if (path == kBuiltinHeadingFont) data = builtin_serif_font(size);
+    else if (path == kBuiltinTitleFont) data = builtin_title_font(size);
     else {
         if (!bytes) {
             struct stat info{};

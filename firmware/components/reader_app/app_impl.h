@@ -50,6 +50,10 @@ using graphics::decode_utf8;
 inline constexpr int footer_top = 1128, toolbar_top = 1080;
 inline constexpr int fullscreen_margin_y_px = 24;
 inline constexpr int fullscreen_notice_top = 1216 - fullscreen_margin_y_px + 2;
+// Fork: with page numbers on, full-screen text ends this much higher.
+inline constexpr int fullscreen_number_px = 20;
+// Fork: reading font shipped in the firmware and copied to the card when it is first chosen.
+inline constexpr const char* kBundledReadingFont = "Fonts/VollkornBook-Regular.ttf";
 inline constexpr std::size_t kSleepWaitFooterBytes = 342U * (1216U - footer_top);
 inline constexpr char kProjectHome[] = "picopage.wulu.zone";
 /** Fork: product name shown on screens; internal identifiers (USB, OTA, card folders) keep Pico Page names. */
@@ -222,7 +226,7 @@ enum Control {
     HighlightDeleteBase = 59500,
     QuickWifi = 60000, QuickHome, QuickSleep, QuickRefresh, QuickPower, QuickMore, QuickClose,
     // Fork (0.17): typography presets and chapter-title font. Kept in their own range: ids below EntryBase are full.
-    TypoPresetCompact = 60100, TypoPresetBalanced, TypoPresetAiry, HeadingFontChoice
+    TypoPresetCompact = 60100, TypoPresetBalanced, TypoPresetAiry, HeadingFontChoice, BookOpeningToggle, PageNumberToggle
 };
 static_assert(ContentsBookmarks < EntryBase);
 // Every unnumbered control must stay below EntryBase, or a tap on it opens a library entry instead.
@@ -415,7 +419,7 @@ struct ReaderApp::Impl final : DisplayBackend {
                a.original_weight_adjustment == b.original_weight_adjustment &&
                a.original_epub == b.original_epub && a.txt_reflow == b.txt_reflow &&
                a.bleed_to_screen_top == b.bleed_to_screen_top && a.page_notes == b.page_notes &&
-               a.heading_font == b.heading_font;
+               a.book_opening == b.book_opening && a.heading_font == b.heading_font;
     }
     static bool body_cache_room() {
 #ifdef ESP_PLATFORM
@@ -2009,7 +2013,7 @@ struct ReaderApp::Impl final : DisplayBackend {
         const auto &applied = edit_snapshot.config.settings;
         return reset_overrides || draft.original_epub != applied.original_epub || draft.txt_reflow != applied.txt_reflow ||
             draft.original_weight_adjustment != applied.original_weight_adjustment || draft.justify != applied.justify ||
-            draft.fullscreen_reading != applied.fullscreen_reading || draft.page_notes != applied.page_notes || draft.heading_font != applied.heading_font || draft.font != applied.font || draft.font_weight != applied.font_weight || draft.font_size_px != applied.font_size_px ||
+            draft.fullscreen_reading != applied.fullscreen_reading || draft.page_notes != applied.page_notes || draft.book_opening != applied.book_opening || draft.page_number != applied.page_number || draft.heading_font != applied.heading_font || draft.font != applied.font || draft.font_weight != applied.font_weight || draft.font_size_px != applied.font_size_px ||
             draft.line_height != applied.line_height || draft.margin_x_px != applied.margin_x_px ||
             draft.paragraph_gap_lines != applied.paragraph_gap_lines || draft.indent_chars != applied.indent_chars;
     }
@@ -2203,10 +2207,11 @@ struct ReaderApp::Impl final : DisplayBackend {
     }
     int page_bookmark_height() const { return settings.fullscreen_reading ? fullscreen_margin_y_px - 2 : 44; }
     int reading_touch_bottom() const { return settings.fullscreen_reading ? 1216 : footer_top; }
-    int reading_status_top() const { return settings.fullscreen_reading ? fullscreen_notice_top : footer_top; }
+    int reading_status_top() const { return settings.fullscreen_reading ? fullscreen_status_top(settings) : footer_top; }
+    static int fullscreen_status_top(const ReaderSettings& cfg) { return fullscreen_notice_top - (cfg.page_number ? fullscreen_number_px : 0); }
     static int reading_top(const ReaderSettings& cfg) { return cfg.fullscreen_reading ? fullscreen_margin_y_px : 64; }
     graphics::LayoutSpec reading_layout(const ReaderSettings& cfg, bool return_bar = false) {
-        const int bottom = cfg.fullscreen_reading ? 1216 - fullscreen_margin_y_px : footer_top;
+        const int bottom = cfg.fullscreen_reading ? fullscreen_status_top(cfg) - 2 : footer_top;
         auto spec = layout(cfg, return_bar ? 144 : reading_top(cfg), bottom);
         spec.bleed_to_screen_top = cfg.fullscreen_reading && !return_bar;
         spec.hanging_punctuation = true;  // Fork (B3): drawing only, page breaks are unchanged.
@@ -2219,7 +2224,8 @@ struct ReaderApp::Impl final : DisplayBackend {
         return spec;
     }
     std::string heading_font_path(const ReaderSettings& cfg) const {
-        if (cfg.heading_font.empty() || txt_name(book_path)) return {};
+        if (txt_name(book_path)) return {};
+        if (cfg.heading_font.empty()) return cfg.book_opening && !cfg.original_epub ? std::string(kBuiltinTitleFont) : std::string{};
         if (cfg.heading_font == "builtin") return kBuiltinHeadingFont;
         return root + "/" + cfg.heading_font;
     }
@@ -2236,6 +2242,7 @@ struct ReaderApp::Impl final : DisplayBackend {
         spec.limit_english_justification = spec.justify;
         spec.txt_reflow = cfg.txt_reflow && txt_name(book_path);
         spec.page_notes = cfg.page_notes && !txt_name(book_path);
+        spec.book_opening = cfg.book_opening && !spec.original_epub && !txt_name(book_path);
         body.set_pixel_size(spec.font_px);
         spec.indent_chars = cfg.indent_chars;
         spec.paragraph_gap = static_cast<int>(
@@ -2245,6 +2252,8 @@ struct ReaderApp::Impl final : DisplayBackend {
         return spec;
     }
     void load_fonts(const ReaderSettings *preview = nullptr);
+    /** Fork: writes the bundled reading font to the card; false for any other path or on a write error. */
+    bool install_reading_font(const std::string& path) const;
     void load_library_font(const std::string& path);
     graphics::Font& library_text_font() {
         auto& font = library_uses_body ? body : library_font;
@@ -2264,6 +2273,8 @@ struct ReaderApp::Impl final : DisplayBackend {
                 if (extension == ".ttf" || extension == ".otf") fonts.push_back("Fonts/" + name);
             }
             closedir(dir);
+            if (picco() && card_available && fonts.size() < kMaxScannedFonts && std::find(fonts.begin(), fonts.end(), kBundledReadingFont) == fonts.end())
+                fonts.push_back(kBundledReadingFont);
             std::sort(fonts.begin(), fonts.end());
         }
         if (std::find(fonts.begin(), fonts.end(), settings.font) == fonts.end())
@@ -2607,12 +2618,14 @@ struct ReaderApp::Impl final : DisplayBackend {
                       spec.indent_chars, spec.paragraph_gap, spec.bleed_to_screen_top, spec.txt_reflow, spine.size());
         pages_name = page_index_cache_name();
         // Fork v10: book-style chapter openings and flush paragraphs. v11: chapter labels stay with their title.
+        // v12: centred scene breaks.
         const auto revision = spec.original_epub ? ":original-pagination-v11\n" :
-            txt_name(book_path) ? ":txt-pagination-v8\n" : ":pagination-v11\n";
+            txt_name(book_path) ? ":txt-pagination-v8\n" : ":pagination-v12\n";
         pages_header = std::string(kPageIndexSignature) + revision_for(book_path, document.metadata()) + revision + book_path + "\n" + font_file + "\n" + geometry +
             document.metadata().book_id + "\n" + font_identity + "\n";
         if (spec.justify) pages_header += "justify\n";
         if (spec.page_notes) pages_header += "page-notes\n";
+        if (spec.book_opening) pages_header += "book-opening\n";
         if (!settings.heading_font.empty() && !txt_name(book_path)) pages_header += "heading-font " + settings.heading_font + "\n";
         if (async_content) { pages_cache_pending = true; return; }
         if (auto cached = read_page_cache(store, pages_name, pages_header, spine)) adopt_pages(std::move(*cached));
@@ -3012,10 +3025,11 @@ struct ReaderApp::Impl final : DisplayBackend {
         cfg.margin_x_px = preset.margin_px; cfg.paragraph_gap_lines = preset.gap_lines;
     }
     std::string heading_font_name(const std::string& font) const {
-        return font.empty() ? tr("同正文") : font == "builtin" ? std::string("Literata") : font_name(font);
+        return font.empty() ? (draft.book_opening && !draft.original_epub ? std::string("EB Garamond") : tr("同正文")) : font == "builtin" ? std::string("Literata") : font_name(font);
     }
     std::string font_name(const std::string &font) const {
         return font.find("WenKai") != std::string::npos     ? tr("文楷")
+               : font == kBundledReadingFont                ? std::string("Vollkorn")
                : font.find("NotoSans") != std::string::npos ? tr("思源黑体")
                                                             : basename(font);
     }

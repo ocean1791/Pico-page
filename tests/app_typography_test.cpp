@@ -891,6 +891,87 @@ static void layout_review_test(const fs::path& root, const fs::path& fixtures, c
 
 
 // Fork: a "Chương N" label never ends a page without its title, and its separator is never shown.
+// Light titles and drop caps: every scalar is placed once, counting agrees with drawing, nothing overlaps the capital.
+static void book_opening_pages_test(const fs::path& font) {
+    graphics::Font body;
+    assert(body.open(font.string()));
+    set_heading_font(kBuiltinTitleFont);
+    graphics::AuthorFonts fonts;
+    refresh_heading_face(fonts);
+    assert(fonts.heading_slot == 1);
+    const std::u32string tail = U"n text of a paragraph that runs over quite a few lines of the page, so that a capital has room beside it, and then it goes on for a while about nothing in particular, only to fill three whole lines at the smallest size of all, and stops.";
+    struct Case { std::u32string first; bool capital; };
+    const Case cases[] = {{U"N" + tail, true}, {U"\u1EA4" + tail, true}, {U"\u0110" + tail, true}, {U"\u1ECE " + tail, true},
+        {U"\u201CN" + tail + U"\u201D", false}, {U"\u2013 N" + tail, false}, {U"n" + tail, false}, {U"No.", false},
+        {U"A\u0301" + tail, false}, {U"No room here, only a short line.", false}};
+    const std::vector<std::vector<std::u32string>> titles{{U"Chương 4: A Name"}, {U"Chương 4", U"A Name"}, {U"PHẦN MỘT", U"Chương 1", U"A Name"},
+        {U"Phần thưởng"}, {U"A rather long chapter name that cannot fit one line at all, whatever the size, so it wraps"}};
+    unsigned capitals = 0;
+    for (const auto& item : cases) for (const auto& names : titles) for (int size = 15; size <= 56; size += 3) {
+        Chapter chapter;
+        chapter.resource = "chapter.xhtml";
+        const auto block = [&](const std::u32string& text, BlockKind kind) {
+            const auto begin = static_cast<std::uint32_t>(chapter.text.size());
+            chapter.text += text;
+            chapter.blocks.push_back({begin, static_cast<std::uint32_t>(chapter.text.size()), kind});
+            TextRun run;
+            run.begin = begin; run.end = static_cast<std::uint32_t>(chapter.text.size());
+            chapter.runs.push_back(run);
+            chapter.text += U"\n";
+        };
+        for (const auto& name : names) block(name, BlockKind::Heading);
+        const auto first = chapter.text.size();
+        block(item.first, BlockKind::Paragraph);
+        block(U"* * *", BlockKind::Paragraph);
+        for (int i = 0; i < 6; ++i) block(U"N" + tail, BlockKind::Paragraph);
+        graphics::LayoutSpec spec;
+        spec.left = 18; spec.width = 648; spec.top = 24; spec.height = 1148;
+        spec.font_px = size; spec.line_height = size * 8 / 5; spec.paragraph_gap = size / 3; spec.indent_chars = 1;
+        spec.justify = spec.limit_english_justification = spec.hanging_punctuation = spec.book_opening = true;
+        spec.heading_font = kBuiltinTitleFont;
+        std::vector<unsigned> seen(chapter.text.size());
+        for (std::size_t start = 0; start < chapter.text.size();) {
+            const auto page = plan_content(body, chapter, start, spec, true, {}, &fonts);
+            assert(page.error.empty() && page.end > start && page.opening == (start == 0));
+            const auto counted = plan_content(body, chapter, start, spec, false, {}, &fonts);
+            assert(counted.end == page.end);
+            int previous = 0;
+            for (const auto& line : page.lines) { assert(line.top >= previous && line.bottom <= spec.top + spec.height + 1); previous = line.top; }
+            for (const auto& glyph : page.glyphs) if (!glyph.generated)
+                for (unsigned i = 0; i < glyph.source_scalars; ++i) ++seen[glyph.index + i];
+            if (page.initial_rows) {
+                assert(item.capital && page.initial_start == first && start == 0);
+                const auto& capital = *std::find_if(page.glyphs.begin(), page.glyphs.end(), [&](const auto& g) { return g.index == first; });
+                assert(capital.font_slot == 1 && capital.font_px > 2 * size && capital.font_px <= 210);
+                const auto row = std::find_if(page.lines.begin(), page.lines.end(), [&](const auto& l) { return l.start == first; });
+                assert(row + 2 < page.lines.end() && capital.baseline == (row + 2)->baseline);
+                for (const auto& glyph : page.glyphs)
+                    if (glyph.index > first && glyph.index < (row + 2)->end) assert(glyph.x >= capital.x + capital.advance);
+                ++capitals;
+            } else if (start == 0 && item.capital && size <= 33) assert(false && "expected a drop cap");
+            graphics::Canvas canvas;
+            assert(graphics::render_page(canvas, body, page, 1, {}, &fonts));
+            for (const auto& line : page.lines)
+                if (chapter.text[line.start] == U'*') {
+                    int left = 684, right = 0;
+                    for (const auto& glyph : page.glyphs) if (glyph.index >= line.start && glyph.index < line.end) {
+                        left = std::min(left, glyph.x); right = std::max(right, glyph.x + glyph.advance);
+                    }
+                    assert(std::abs(left + right - 684) <= 2);
+                }
+            start = page.end;
+            while (start < chapter.text.size() && chapter.text[start] == U'\n') ++start;
+        }
+        for (std::size_t i = 0; i < seen.size(); ++i) {
+            const auto c = chapter.text[i];
+            if (c == U'\n' || c == U' ' || seen[i] == 1) continue;
+            // Only the ": " between a label and its name is left out.
+            assert(seen[i] == 0 && c == U':' && i == 8);
+        }
+    }
+    set_heading_font({});
+    assert(capitals > 100);
+}
 static void chapter_label_pages_test(const fs::path& font) {
     graphics::Font body;
     assert(body.open(font.string()));
@@ -965,7 +1046,7 @@ static void typography_sheet_controls_test(const fs::path& root, const fs::path&
             assert(!fs::exists(root / "Books" / (std::string(other) + ".epub.picopage")));
     };
     const auto settle = [&] { if (app.pending_frame()) d.present(); d.complete_content(); };
-    constexpr int preset_y = 675, title_font_y = 675, next_page_x = 550, pager_y = 1088, apply_x = 540, apply_y = 1160;
+    constexpr int preset_y = 675, title_font_y = 755, book_opening_y = 675, body_font_y = 835, next_page_x = 550, pager_y = 1088, apply_x = 540, apply_y = 1160;
     struct Preset { int x, size; double line, gap; int margin; };
     for (const auto& preset : {Preset{140, 23, 1.45, .2, 12}, Preset{342, 25, 1.6, .4, 18}, Preset{560, 28, 1.65, .6, 28}}) {
         open_sheet();
@@ -998,6 +1079,33 @@ static void typography_sheet_controls_test(const fs::path& root, const fs::path&
     d.tap(apply_x, apply_y); settle();
     assert(store.load_settings(book).settings.heading_font == "Fonts/2.ttf");
     assert(store.load_settings(book).settings.font == "Fonts/LXGWWenKai-Regular.ttf");
+    same_book();
+    // The sheet reopens on the page it was left on.
+    const auto first_page = [&] { for (int i = 0; i < 3; ++i) { d.tap(100, pager_y); settle(); } };
+    // Book-style openings and the page number are plain switches, stored for this book only.
+    open_sheet(); first_page();
+    d.tap(next_page_x, pager_y); settle();
+    d.tap(620, book_opening_y); settle();
+    d.tap(apply_x, apply_y); settle();
+    assert(app.view() == View::Reading && store.load_settings(book).settings.book_opening);
+    open_sheet(); first_page();
+    for (int i = 0; i < 2; ++i) { d.tap(next_page_x, pager_y); settle(); }
+    d.tap(620, 835); settle();   // full screen on: the page number row appears below it
+    d.tap(620, 915); settle();
+    d.tap(apply_x, apply_y); settle();
+    assert(app.view() == View::Reading && store.load_settings(book).settings.fullscreen_reading &&
+           store.load_settings(book).settings.page_number);
+    // The bundled reading font reaches the card only when it is chosen.
+    const auto bundled = root / "Fonts/VollkornBook-Regular.ttf";
+    assert(!fs::exists(bundled));
+    open_sheet(); first_page();
+    d.tap(300, body_font_y); settle();
+    d.tap(540, 1040); settle();
+    d.tap(300, 760); settle();
+    assert(fs::exists(bundled) && fs::file_size(bundled) > 20000 && !fs::exists(bundled.string() + ".part"));
+    d.tap(500, 1150); settle();
+    d.tap(apply_x, apply_y); settle();
+    assert(app.view() == View::Reading && store.load_settings(book).settings.font == "Fonts/VollkornBook-Regular.ttf");
     same_book();
     // Sweep: no point on any page of the sheet may leave the typography view or touch another book.
     for (int page = 0; page < 3; ++page)
@@ -1036,6 +1144,7 @@ void run_app_typography_suite(const Context& ctx) {
     font_picker_test(card / "FontPickerAsync", fixtures, ctx.font, true);
     font_picker_image_test(card / "FontPickerImage", fixtures, ctx.font);
     chapter_label_pages_test(ctx.font);
+    book_opening_pages_test(ctx.font);
     typography_sheet_controls_test(card / "TypographySheetSync", fixtures, ctx.font, false);
     typography_sheet_controls_test(card / "TypographySheetAsync", fixtures, ctx.font, true);
 }

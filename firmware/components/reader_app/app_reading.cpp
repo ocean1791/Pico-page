@@ -111,9 +111,14 @@ bool ReaderApp::Impl::finish_open(const std::string& path, ContentJob::Result* l
 
 void ReaderApp::Impl::footer() {
     if (settings.fullscreen_reading) {
-        canvas.fill_rect(0, fullscreen_notice_top, 684, 1216 - fullscreen_notice_top, 15);
+        const int top = reading_status_top();
+        canvas.fill_rect(0, top, 684, 1216 - top, 15);
         const auto& status = notice();
         if (!status.empty()) text(status, 36, top_for_middle(ui, 18, 1204), 18, 612, 3);
+        else if (settings.page_number && !page.opening && !page.glyphs.empty()) {
+            // Fork: the folio appears once the whole book has been counted; chapter openings carry none.
+            if (const auto current = current_page()) center(std::to_string(current), 192, top_for_middle(ui, 18, 1199), 300, 18, 3);
+        }
         return;
     }
     draw_footer_position();

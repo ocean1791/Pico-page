@@ -14,6 +14,17 @@ file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/ui_serif_font.h"
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
     "${CMAKE_CURRENT_LIST_DIR}/../reader_graphics/fonts/PicoPageUI-Regular.ttf")
 
+# Fork: chapter-title face (EB Garamond, OFL) and the optional reading font (Vollkorn, OFL), Latin + Vietnamese subsets.
+set(book_fonts_header "")
+foreach(book_font "Title" "Vollkorn")
+    set(book_font_file "${CMAKE_CURRENT_LIST_DIR}/../reader_graphics/fonts/PicoPage${book_font}-Regular.ttf")
+    file(READ "${book_font_file}" book_font_hex HEX)
+    string(REGEX REPLACE "(..)" "0x\\1," book_font_bytes "${book_font_hex}")
+    string(APPEND book_fonts_header "static const unsigned char k${book_font}Font[] = {${book_font_bytes}};\n")
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${book_font_file}")
+endforeach()
+file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/book_fonts.h" "${book_fonts_header}")
+
 set(sleep_cover_asset "${CMAKE_CURRENT_LIST_DIR}/assets/default_sleep_cover.zlib")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${sleep_cover_asset}")
 file(READ "${sleep_cover_asset}" sleep_cover_hex HEX)

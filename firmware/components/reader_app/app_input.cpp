@@ -687,11 +687,15 @@ void ReaderApp::Impl::control(int id, PageTurnOrigin turn_origin) {
         if (id == TypoNext) ++typography_page;
         draw_typography(); overlay(); return;
     }
-    if (id >= TypoPresetCompact && id <= HeadingFontChoice) {
+    if (id >= TypoPresetCompact && id <= PageNumberToggle) {
         // Fork: these ids sit above WifiConnect, so they must be handled before the open-ended range checks below.
         if (view != View::Typography || font_picker_open) return;
         if (id == HeadingFontChoice) open_heading_picker();
-        else {
+        else if (id == BookOpeningToggle || id == PageNumberToggle) {
+            auto& value = id == BookOpeningToggle ? draft.book_opening : draft.page_number;
+            value = !value;
+            reset_overrides = false;
+        } else {
             apply_preset(draft, kTypoPresets[static_cast<std::size_t>(id - TypoPresetCompact)]);
             reset_overrides = false;
         }

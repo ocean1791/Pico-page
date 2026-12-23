@@ -41,7 +41,7 @@ void ReaderApp::Impl::load_fonts(const ReaderSettings *preview) {
     font_fallback = false;
     builtin_body = false;
     const std::string path = root + "/" + resolved;
-    if (!body.open(path)) {
+    if (!body.open(path) && !(install_reading_font(resolved) && body.open(path))) {
         if (!body.open(root + "/Fonts/LXGWWenKai-Regular.ttf")) {
             body.open_fallback();
             builtin_body = true;
@@ -131,6 +131,7 @@ void ReaderApp::Impl::font_picker_control(int id) {
         if (index >= choices.size() || target == choices[index]) return;
         target = choices[index];
         if (!heading_picker) draft.font_weight = "regular";
+        else if (struct stat info{}; target == kBundledReadingFont && ::stat((root + "/" + target).c_str(), &info) != 0) install_reading_font(target);
         reset_overrides = false;
         draw_typography();
     } else return;
@@ -315,6 +316,7 @@ void ReaderApp::Impl::draw_typography(bool prepare_images) {
                 step(tr("行距"), decimal(draft.line_height), LineHeightLess, LineHeightMore,
                      draft.line_height > 1.35001, draft.line_height < 1.64999);
             });
+        if (!txt && !spec.original_epub) rows.push_back([&] { switch_row(BookOpeningToggle, tr("书籍式章首"), draft.book_opening); });
         if (!txt) rows.push_back([&] { nav_row(HeadingFontChoice, tr("章节标题字体"), heading_font_name(draft.heading_font)); });
         rows.push_back([&] {
             if (spec.original_epub) {
@@ -336,6 +338,7 @@ void ReaderApp::Impl::draw_typography(bool prepare_images) {
             rows.push_back([&] { switch_row(AlignmentToggle, tr("两端对齐"), draft.justify); });
         }
         rows.push_back([&] { switch_row(FullscreenToggle, tr("全屏阅读"), draft.fullscreen_reading); });
+        if (draft.fullscreen_reading) rows.push_back([&] { switch_row(PageNumberToggle, tr("页脚页码"), draft.page_number); });
         if (!txt) rows.push_back([&] { switch_row(PageNotesToggle, tr("页底注释"), draft.page_notes); });
         const int pager_row_top = 1128 - 8 - 64;
         const std::size_t per_page = std::max<std::size_t>(1, static_cast<std::size_t>((pager_row_top - style_top) / row_height));

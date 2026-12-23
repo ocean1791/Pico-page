@@ -81,11 +81,14 @@ graphics::AuthorFonts prepare_embedded_fonts(const FileStore& store, EpubDocumen
  * built-in Literata, otherwise an absolute font file path. Every prepared AuthorFonts then carries it.
  */
 inline constexpr char kBuiltinHeadingFont[] = "builtin:literata";
+/** Fork: the built-in light title face (EB Garamond subset) used by book-style chapter openings. */
+inline constexpr char kBuiltinTitleFont[] = "builtin:garamond";
 void set_heading_font(const std::string& path);
 /** Fork: re-attaches the chapter-title face after the reader's choice changed; author faces are kept. */
 void refresh_heading_face(graphics::AuthorFonts& fonts);
 /** Fork: the built-in serif interface font (Literata subset with Vietnamese), defined in app.cpp. */
 const unsigned char* builtin_serif_font(std::size_t& size);
+const unsigned char* builtin_title_font(std::size_t& size);
 
 std::string image_cache_key(const std::string& book_id, const std::string& resource, const graphics::LayoutSpec& spec);
 std::string page_image_cache_key(const std::string& book_id, const graphics::Page& page, const graphics::LayoutSpec& spec);

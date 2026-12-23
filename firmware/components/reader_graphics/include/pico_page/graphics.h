@@ -168,6 +168,7 @@ enum class Hyphenation : std::uint8_t { None, Manual, Auto };
 
 struct LayoutSpec {
     std::string heading_font;  // Fork: chapter-title font key, compared so a changed font never reuses an old page.
+    bool book_opening = false;  // Fork: light chapter titles and a drop cap (simplified layout only).
     int opening_drop = 0;  // Fork: space above a chapter's opening title; 0 means a fifth of the height.
     int left = 36;
     int top = 64;
@@ -240,6 +241,9 @@ struct Page {
     bool tail_paragraph_end = false;    // The tail line ends its paragraph.
     // Fork: page-bottom footnotes, drawn in gray below a dotted rule at note_rule.
     struct Note { int top = 0; int bottom = 0; std::uint32_t link = 0; int label_top = -1; int label_px = 0; };
+    int initial_rows = 0;  // Fork: rows beside a drop cap, whose glyph stands on the last of them.
+    std::size_t initial_start = 0;
+    bool opening = false;  // Fork: the page starts with a chapter title, so it carries no page number.
     int note_rule = -1;
     std::vector<Note> notes;
     std::vector<PositionedGlyph> note_glyphs;

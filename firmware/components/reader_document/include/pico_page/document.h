@@ -144,6 +144,7 @@ struct Chapter {
     /** Fork: lazily computed sorted begins of paragraphs set flush left (after a title or a scene break); -1 unknown. */
     mutable std::vector<std::uint32_t> flush_paragraphs;
     mutable std::int8_t flush_ready = -1;
+    mutable std::int8_t scene_break_ready = -1;  // Fork: whether any paragraph is a scene break; -1 unknown.
     /** Fork: offsets of table-of-contents targets inside this part (chapters sharing one file); each starts a page. */
     mutable std::vector<std::uint32_t> toc_breaks;
     /** Style indices are one-based; zero denotes the initial style. */
