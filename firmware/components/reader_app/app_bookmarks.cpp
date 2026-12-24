@@ -11,7 +11,7 @@ void ReaderApp::Impl::toggle_bookmark() {
                       : tr("书签文件无法读取，暂不能修改；原文件未修改");
         draw_tools(); overlay(); return;
     }
-    ContentJob::Request request;
+    const auto request_storage = std::make_unique<ContentJob::Request>(); auto& request = *request_storage;
     request.kind = ContentJob::Kind::SaveBookmarks;
     request.root = root; request.relative_path = book_path; request.identity = document.metadata();
     request.content_revision = revision_for(book_path, document.metadata());
@@ -85,7 +85,7 @@ bool ReaderApp::Impl::finish_bookmark(bool redraw) {
 }
 
 void ReaderApp::Impl::submit_bookmark_list(std::vector<Bookmark> list, std::uint64_t next_sequence, BookmarkEdit edit) {
-    ContentJob::Request request;
+    const auto request_storage = std::make_unique<ContentJob::Request>(); auto& request = *request_storage;
     request.kind = ContentJob::Kind::SaveBookmarks;
     request.root = root; request.relative_path = book_path; request.identity = document.metadata();
     request.content_revision = revision_for(book_path, document.metadata());

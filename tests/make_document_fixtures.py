@@ -610,6 +610,16 @@ def generate(directory: Path) -> None:
     with zipfile.ZipFile(directory / "stream-stored.epub", "w", compression=zipfile.ZIP_STORED) as archive:
         for name, content in streaming.items():
             archive.writestr(name, content)
+    # Fork: the middle chapter cannot be parsed; the rest of the book must still get page numbers.
+    unreadable = dict(streaming)
+    unreadable["EPUB/chapter1.xhtml"] = ('<html xmlns="http://www.w3.org/1999/xhtml"><body><h2>Chương 1: Gió</h2>' +
+        '<p>Trời đã tối hẳn và gió thổi mạnh trên mái nhà cũ.</p>' * 200 + '</body></html>')
+    unreadable["EPUB/chapter2.xhtml"] = "<html><body><p>a &foo; b</p>"
+    unreadable["EPUB/chapter3.xhtml"] = unreadable["EPUB/chapter1.xhtml"]
+    unreadable["EPUB/package.opf"] = unreadable["EPUB/package.opf"].replace(
+        '<item id="nav"', '<item id="three" href="chapter3.xhtml" media-type="application/xhtml+xml"/>\n<item id="nav"').replace(
+        '<itemref idref="two"/>', '<itemref idref="two"/><itemref idref="three"/>')
+    write_fixture(directory / "stream-unreadable-chapter.epub", unreadable)
     malformed = dict(streaming)
     malformed["EPUB/chapter1.xhtml"] = malformed["EPUB/chapter1.xhtml"].replace("</body></html>", "</broken>")
     write_fixture(directory / "stream-malformed.epub", malformed)

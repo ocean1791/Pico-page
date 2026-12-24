@@ -172,7 +172,7 @@ void ReaderApp::Impl::back() {
     if (view == View::Library) {
         library_selecting = false; library_delete_confirm = false; library_selected.clear();
         if (folder.empty() && library_browse && settings.library_home == "dashboard") {
-            library_browse = false;
+            leave_library_browse();
             draw_library();
             overlay();
             return;
@@ -580,7 +580,7 @@ void ReaderApp::Impl::fork_control(int id) {
         } else open_entry(TextEntry::Field::LibrarySearch, "");
         return;
     case HomeBooks:
-        library_search.clear();
+        if (!library_search.empty()) { library_search.clear(); scan_library(); }
         library_browse = true;
         library_page = 0;
         draw_library();
@@ -675,7 +675,7 @@ void ReaderApp::Impl::control(int id, PageTurnOrigin turn_origin) {
         }
         return;
     }
-        if (id == CacheClearConfirm || id == CacheClearCancel) {
+    if (id == CacheClearConfirm || id == CacheClearCancel) {
         if (view != View::StorageSettings) return;
         storage_confirming = false;
         if (id == CacheClearConfirm) { begin_storage(true); return; }
@@ -820,7 +820,9 @@ void ReaderApp::Impl::control(int id, PageTurnOrigin turn_origin) {
         show_page(position);
         return;
     }
+    // Fork: these ranges are lists of one screen each. Anywhere else such an id is a mistake, never a book or a link to open.
     if (id >= DetailBase) {
+        if (view != View::Library) return;
         const auto index = static_cast<std::size_t>(id - DetailBase);
         if (index < library_listing.entries.size() && !library_listing.entries[index].directory) {
             inspect_book(library_listing.entries[index].path); if (!display.busy()) overlay();
@@ -828,6 +830,7 @@ void ReaderApp::Impl::control(int id, PageTurnOrigin turn_origin) {
         return;
     }
     if (id >= TocToggleBase && id < LinkBase) {
+        if (view != View::Contents) return;
         const auto index = static_cast<std::size_t>(id - TocToggleBase);
         if (index < document.toc().size() && toc_parent(index)) {
             if (!toc_collapsed.erase(index)) toc_collapsed.insert(index);
@@ -836,6 +839,7 @@ void ReaderApp::Impl::control(int id, PageTurnOrigin turn_origin) {
         return;
     }
     if (id >= LinkBase) {
+        if (view != View::Reading) return;
         const auto i = static_cast<std::size_t>(id - LinkBase);
         if (i >= chapter.links.size())
             return;
@@ -879,6 +883,7 @@ void ReaderApp::Impl::control(int id, PageTurnOrigin turn_origin) {
         return;
     }
     if (id >= EntryBase) {
+        if (view != View::Library) return;
         const auto i = static_cast<std::size_t>(id - EntryBase);
         if (i >= library_listing.entries.size())
             return;
@@ -990,7 +995,13 @@ void ReaderApp::Impl::control(int id, PageTurnOrigin turn_origin) {
         draw_sync();
         break;
     case Library:
-        library_browse = false;
+        if (settings.library_home == "dashboard" && (!library_search.empty() || library_filter != LibraryFilter::All)) {
+            // Fork: the home screen shows every recent book, so the filtered listing cannot be reused.
+            library_search.clear(); library_filter = LibraryFilter::All;
+            library_listing_dirty = true; library_listing_refresh = LibraryListingRefresh::Scan;
+        }
+        library_browse = library_selecting = library_delete_confirm = false;
+        library_selected.clear();
         home_focus = 0;
         if (!persist()) {
             error(message);
@@ -1571,7 +1582,7 @@ void ReaderApp::Impl::go_home() {
     if (view == View::TextEntry) { back(); return; }
     if (view == View::Library) {
         if (folder.empty() && library_browse && settings.library_home == "dashboard") {
-            library_browse = false;
+            leave_library_browse();
             draw_library();
             overlay();
             return;

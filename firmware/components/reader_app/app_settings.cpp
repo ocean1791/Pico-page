@@ -13,7 +13,7 @@ void ReaderApp::Impl::load_library_font(const std::string& path) {
         !library_font.has_io_error()) return;
     library_uses_body = false; library_font_reload = false;
     library_font_path = path;
-    if (!library_font.open(root + "/" + path)) library_font.close();
+    if (!open_reading_font(library_font, root + "/" + path)) library_font.close();
 }
 
 void ReaderApp::Impl::load_fonts(const ReaderSettings *preview) {
@@ -41,7 +41,7 @@ void ReaderApp::Impl::load_fonts(const ReaderSettings *preview) {
     font_fallback = false;
     builtin_body = false;
     const std::string path = root + "/" + resolved;
-    if (!body.open(path) && !(install_reading_font(resolved) && body.open(path))) {
+    if (!open_reading_font(body, path)) {
         if (!body.open(root + "/Fonts/LXGWWenKai-Regular.ttf")) {
             body.open_fallback();
             builtin_body = true;
@@ -131,7 +131,6 @@ void ReaderApp::Impl::font_picker_control(int id) {
         if (index >= choices.size() || target == choices[index]) return;
         target = choices[index];
         if (!heading_picker) draft.font_weight = "regular";
-        else if (struct stat info{}; target == kBundledReadingFont && ::stat((root + "/" + target).c_str(), &info) != 0) install_reading_font(target);
         reset_overrides = false;
         draw_typography();
     } else return;
@@ -176,7 +175,7 @@ void ReaderApp::Impl::change_epub_layout() {
     release_counting();
     chapter_session = reader ? std::move(reader) : std::make_shared<ChapterSession>();
     chapter_stream_bytes = reader_bytes;
-    ContentJob::Request request;
+    const auto request_storage = std::make_unique<ContentJob::Request>(); auto& request = *request_storage;
     request.kind = ContentJob::Kind::Chapter; request.target = ContentJob::Target::Anchor;
     request.root = root; request.path = root + "/" + book_path; request.identity = document.metadata();
     request.book_index = verified_reader_index();
@@ -790,7 +789,7 @@ void ReaderApp::Impl::begin_storage(bool clear_cache) {
     storage_usage = {};
     storage_usage.roots = settings.library_roots;
     message.clear();
-    ContentJob::Request request;
+    const auto request_storage = std::make_unique<ContentJob::Request>(); auto& request = *request_storage;
     request.kind = clear_cache ? ContentJob::Kind::ClearCache : ContentJob::Kind::StorageScan;
     request.root = root; request.generation = foreground_generation;
     pending_content = std::move(request);

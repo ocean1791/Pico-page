@@ -52,8 +52,9 @@ inline constexpr int fullscreen_margin_y_px = 24;
 inline constexpr int fullscreen_notice_top = 1216 - fullscreen_margin_y_px + 2;
 // Fork: with page numbers on, full-screen text ends this much higher.
 inline constexpr int fullscreen_number_px = 20;
+// Fork: as far from the bottom edge as the text is from the top edge; the text block keeps its height.
+inline constexpr int fullscreen_number_middle = 1186;
 // Fork: reading font shipped in the firmware and copied to the card when it is first chosen.
-inline constexpr const char* kBundledReadingFont = "Fonts/VollkornBook-Regular.ttf";
 inline constexpr std::size_t kSleepWaitFooterBytes = 342U * (1216U - footer_top);
 inline constexpr char kProjectHome[] = "picopage.wulu.zone";
 /** Fork: product name shown on screens; internal identifiers (USB, OTA, card folders) keep Pico Page names. */
@@ -351,7 +352,8 @@ struct ReaderApp::Impl final : DisplayBackend {
         if (view != View::Reading) return true;
         const auto& visible = session.visible_record();
         const auto& saved = session.saved_record();
-        return !visible || !saved || pages_since_save >= kSaveEveryPages || visible->anchor.resource != saved->anchor.resource;
+        // The book just opened is recorded soon, or a sudden restart would bring back the one before it.
+        return !visible || !saved || (last_recorded != book_path && !recent_save_failed) || pages_since_save >= kSaveEveryPages || visible->anchor.resource != saved->anchor.resource;
     }
     // Fork: statistics commits wait for a real pause in reading (or a backlog), not one second after a save.
     static constexpr std::int64_t kStatisticsCommitIdleMs = 15000;
@@ -739,6 +741,17 @@ struct ReaderApp::Impl final : DisplayBackend {
         return settings.library_home == "dashboard" && folder.empty() && !library_browse && card_available &&
                !library_scan_failed();
     }
+    /** Fork: leaving the grid library for the home screen ends its selection, search and filter. */
+    void leave_library_browse() {
+        library_browse = false;
+        library_selecting = library_delete_confirm = false;
+        library_selected.clear();
+        if (library_search.empty() && library_filter == LibraryFilter::All) return;
+        library_search.clear();
+        library_filter = LibraryFilter::All;
+        library_page = 0;
+        scan_library();
+    }
     void draw_home(bool decode);
     /** Fork: home carousel focus; 0 is the current book, k >= 1 the k-th other recently opened book. */
     std::size_t home_focus = 0;
@@ -1094,6 +1107,9 @@ struct ReaderApp::Impl final : DisplayBackend {
     PageIndices chapter_pages;
     std::vector<bool> counted;
     std::vector<bool> counted_live;
+    // Fork: chapters that cannot be loaded count as one page and are tried again when the book is next opened.
+    std::vector<std::size_t> unreadable_chapters;
+    std::optional<std::chrono::steady_clock::time_point> pages_unsaved_since;
     std::string pages_name, pages_header, font_identity;
     std::shared_ptr<FileDigest> font_scan;
     static constexpr unsigned font_scan_slices_with_page_index = 16;
@@ -1257,8 +1273,14 @@ struct ReaderApp::Impl final : DisplayBackend {
         hits.clear();
         canvas.fill_rect(0, top, 684, 1216 - top, 15);
         if (top == footer_zone) canvas.line(0, top, 683, top, 1, 2);
-        text(status, 36, 1156, 24, 400, 3);
-        button(Dismiss, tr("取消"), 488, 1140, 160, 64, false, 24);
+        if (picco()) {
+            // Fork: clear of the page-turn zones and of the Aa sheet's Apply button, so an impatient second tap never cancels.
+            text(status, 36, 1156, 22, 228, 3);
+            button(Dismiss, tr("取消"), 272, 1140, 140, 64, false, 24);
+        } else {
+            text(status, 36, 1156, 24, 400, 3);
+            button(Dismiss, tr("取消"), 488, 1140, 160, 64, false, 24);
+        }
         loading_cancel = hits.back();
         overlay();
     }
@@ -1312,7 +1334,7 @@ struct ReaderApp::Impl final : DisplayBackend {
         body_bookmarked = bookmarked(page.start, page.end);
         abandon_content();
         release_counting(); clear_prefetch(); make_room_for_cold_image();
-        ContentJob::Request request;
+        const auto request_storage = std::make_unique<ContentJob::Request>(); auto& request = *request_storage;
         request.kind = ContentJob::Kind::ImageViewer;
         request.root = root; request.path = root + "/" + book_path; request.identity = document.metadata();
         request.page.images.push_back({box.begin, viewer_left, viewer_top, viewer_width, viewer_height, box.resource});
@@ -1325,7 +1347,7 @@ struct ReaderApp::Impl final : DisplayBackend {
     bool begin_image(std::size_t start, const graphics::Page& planned, bool preview = false, bool progressive = false);
     bool begin_open(const std::string& path, ContentJob::Kind kind = ContentJob::Kind::Open) {
         cancel_sync();
-        ContentJob::Request request;
+        const auto request_storage = std::make_unique<ContentJob::Request>(); auto& request = *request_storage;
         request.kind = kind;
         if (kind == ContentJob::Kind::Open) {
             if (!chapter_session) chapter_session = std::make_shared<ChapterSession>();
@@ -1407,7 +1429,7 @@ struct ReaderApp::Impl final : DisplayBackend {
         struct stat info{};
         if (path.empty() || stat((root + "/" + path).c_str(), &info) != 0) return;
         const auto cover = cover_entry(path, info, 684, 1040, true);
-        ContentJob::Request request;
+        const auto request_storage = std::make_unique<ContentJob::Request>(); auto& request = *request_storage;
         request.kind = ContentJob::Kind::SleepCover; request.root = root; request.path = root + "/" + path;
         request.cache_name = cover.name; request.cache_header = cover.header; request.cover_crop = true;
         request.layout.width = 684; request.layout.height = 1040; request.generation = counting_generation;
@@ -1476,7 +1498,7 @@ struct ReaderApp::Impl final : DisplayBackend {
             }
             cover_job->cancel();
         }
-        ContentJob::Request request;
+        const auto request_storage = std::make_unique<ContentJob::Request>(); auto& request = *request_storage;
         request.kind = ContentJob::Kind::SaveProgress; request.root = root; request.relative_path = book_path;
         request.record = saving_request ? saving_request->record : *session.visible_record();
         if (!saving_request) request.progress_save_policy = ProgressSavePolicy::ReuseConfirmed;
@@ -2061,6 +2083,14 @@ struct ReaderApp::Impl final : DisplayBackend {
         const auto within = std::upper_bound(starts.begin(), starts.end(), static_cast<std::uint32_t>(start)) - starts.begin();
         return static_cast<std::uint32_t>(before + std::max<std::ptrdiff_t>(1, within));
     }
+    struct Folio {
+        std::uint32_t page = 0, total = 0;
+        bool exact = false, exact_total = false;
+        std::string page_text() const { return (exact ? "" : "~") + std::to_string(page); }
+        std::string total_text() const { return (exact_total ? "" : "~") + std::to_string(total); }
+    };
+    /** Fork: the page number before the whole book is counted. Chapters not counted yet are estimated from their size. */
+    Folio folio() const;
     std::pair<std::uint64_t, std::uint64_t> estimated_position(std::size_t end) const {
         return estimated_position(chapter_index, loaded_part(end));
     }
@@ -2118,6 +2148,8 @@ struct ReaderApp::Impl final : DisplayBackend {
             if (const auto current = current_page())
                 return std::to_string(current) + " / " + std::to_string(total_pages());
             if (pages_complete) return trf("共 {count} 页", {{"count", std::to_string(total_pages())}});
+            if (picco())
+                if (const auto at = folio(); at.page) return at.page_text() + " / " + at.total_text();
             if (pages_failed) return tr("页数未知");
             return counting_blocked == chapter_index ? tr("等待统计页数") : tr("正在统计页数");
         }
@@ -2253,11 +2285,20 @@ struct ReaderApp::Impl final : DisplayBackend {
     }
     void load_fonts(const ReaderSettings *preview = nullptr);
     /** Fork: writes the bundled reading font to the card; false for any other path or on a write error. */
-    bool install_reading_font(const std::string& path) const;
     void load_library_font(const std::string& path);
     graphics::Font& library_text_font() {
         auto& font = library_uses_body ? body : library_font;
         return font.valid() ? font : ui;
+    }
+    /** Fork: once per card, the bundled Vollkorn becomes the default reading font. Books with a font of their own keep it. */
+    void adopt_bundled_font_default() {
+        if (settings.bundled_font_adopted || !card_available || !picco()) return;
+        const auto snapshot = store.settings_snapshot();
+        auto values = snapshot.global_settings;
+        values.font = kBundledReadingFont;
+        values.bundled_font_adopted = true;
+        std::string detail;
+        if (snapshot.config.diagnostics.empty() && store.apply_settings(snapshot, values, false, detail) == StoreStatus::Ok) settings = values;
     }
     void scan_fonts() {
         fonts.clear();
@@ -2273,10 +2314,9 @@ struct ReaderApp::Impl final : DisplayBackend {
                 if (extension == ".ttf" || extension == ".otf") fonts.push_back("Fonts/" + name);
             }
             closedir(dir);
-            if (picco() && card_available && fonts.size() < kMaxScannedFonts && std::find(fonts.begin(), fonts.end(), kBundledReadingFont) == fonts.end())
-                fonts.push_back(kBundledReadingFont);
-            std::sort(fonts.begin(), fonts.end());
         }
+        if (picco() && std::find(fonts.begin(), fonts.end(), kBundledReadingFont) == fonts.end()) fonts.push_back(kBundledReadingFont);
+        std::sort(fonts.begin(), fonts.end());
         if (std::find(fonts.begin(), fonts.end(), settings.font) == fonts.end())
             fonts.push_back(settings.font);
     }
@@ -2288,6 +2328,7 @@ struct ReaderApp::Impl final : DisplayBackend {
         const auto configuration = store.load_settings();
         settings = configuration.settings;
         open_ui_font();
+        if (configuration.diagnostics.empty()) adopt_bundled_font_default();  // after open_ui_font(): picco() reads its result
         if (!configuration.diagnostics.empty()) settings.statistics.enabled = false;
         adopt_statistics_options(settings.statistics);
         library_grid = settings.library_view == "grid";
@@ -2580,6 +2621,8 @@ struct ReaderApp::Impl final : DisplayBackend {
         chapter_pages.assign(spine.size(), {});
         counted.assign(spine.size(), false);
         counted_live.assign(spine.size(), false);
+        unreadable_chapters.clear();
+        pages_unsaved_since.reset();
         for (std::size_t i = 0; i < spine.size(); ++i) counted[i] = !spine[i].linear;
         counting_index = counting_blocked = not_counting;
         release_counting();
@@ -2591,6 +2634,7 @@ struct ReaderApp::Impl final : DisplayBackend {
         pages_name.clear();
         if (reading_detail() == ChapterLoad::Original && !author_fonts_stable) { pages_cache_disabled = true; return; }
         if (builtin_body) font_identity = graphics::Font::fallback_identity();
+        else if (!font_fallback && is_bundled_reading_font(effective_font)) font_identity = bundled_reading_font_identity();
         if (!async_content && font_identity.empty()) font_identity = sha256_file(body_font_path());
         if (!font_identity.empty()) load_pages_cache();
     }
@@ -2605,7 +2649,7 @@ struct ReaderApp::Impl final : DisplayBackend {
         struct stat book {}, font {};
         const std::string font_file = builtin_body ? "" : font_fallback ? "Fonts/LXGWWenKai-Regular.ttf" : effective_font;
         if (stat((root + "/" + book_path).c_str(), &book) != 0 ||
-            (!font_file.empty() && stat((root + "/" + font_file).c_str(), &font) != 0)) {
+            (!font_file.empty() && !is_bundled_reading_font(font_file) && stat((root + "/" + font_file).c_str(), &font) != 0)) {
             pages_cache_disabled = true;
             return;
         }
@@ -2618,9 +2662,9 @@ struct ReaderApp::Impl final : DisplayBackend {
                       spec.indent_chars, spec.paragraph_gap, spec.bleed_to_screen_top, spec.txt_reflow, spine.size());
         pages_name = page_index_cache_name();
         // Fork v10: book-style chapter openings and flush paragraphs. v11: chapter labels stay with their title.
-        // v12: centred scene breaks.
+        // v12: centred scene breaks. v13: chapter numbers split from names in more forms.
         const auto revision = spec.original_epub ? ":original-pagination-v11\n" :
-            txt_name(book_path) ? ":txt-pagination-v8\n" : ":pagination-v12\n";
+            txt_name(book_path) ? ":txt-pagination-v8\n" : ":pagination-v13\n";
         pages_header = std::string(kPageIndexSignature) + revision_for(book_path, document.metadata()) + revision + book_path + "\n" + font_file + "\n" + geometry +
             document.metadata().book_id + "\n" + font_identity + "\n";
         if (spec.justify) pages_header += "justify\n";
@@ -2698,13 +2742,21 @@ struct ReaderApp::Impl final : DisplayBackend {
     }
     bool page_cache_io_due() const {
         constexpr std::size_t chapters_per_cache_write = 32;
+        // Fork: a book closed or put to sleep before it is fully counted keeps most of the work.
+        constexpr auto longest_unsaved = std::chrono::seconds(60);
         return !pages_cache_disabled && !font_identity.empty() &&
             (pages_cache_pending || (counted_chapters_since_cache_write &&
-                (pages_complete || counted_chapters_since_cache_write >= chapters_per_cache_write)));
+                (pages_complete || counted_chapters_since_cache_write >= chapters_per_cache_write ||
+                 (pages_unsaved_since && std::chrono::steady_clock::now() - *pages_unsaved_since >= longest_unsaved))));
+    }
+    std::vector<bool> counted_for_cache() const {
+        auto finished = counted;
+        for (const auto index : unreadable_chapters) finished[index] = false;
+        return finished;
     }
     void save_pages() {
         if (!card_available || async_content || !counted_chapters_since_cache_write || pages_name.empty() || pages_cache_disabled) return;
-        if (!write_page_cache(store, pages_name, pages_header, chapter_pages, counted)) pages_cache_disabled = true;
+        if (!write_page_cache(store, pages_name, pages_header, chapter_pages, counted_for_cache())) pages_cache_disabled = true;
         counted_chapters_since_cache_write = 0;
     }
     static constexpr std::size_t cache_target = 4U * 1024 * 1024;
@@ -2757,7 +2809,7 @@ struct ReaderApp::Impl final : DisplayBackend {
         return chapter_cache_write_needed && chapter_cache && background_content_ready() && !counting_job;
     }
     void write_chapter_cache() {
-        ContentJob::Request request;
+        const auto request_storage = std::make_unique<ContentJob::Request>(); auto& request = *request_storage;
         request.kind = ContentJob::Kind::ContentCacheWrite;
         request.root = root; request.generation = counting_generation;
         request.content_cache = chapter_cache;
@@ -2796,11 +2848,27 @@ struct ReaderApp::Impl final : DisplayBackend {
         counting_index = not_counting;
         release_counting();
         ++counted_chapters_since_cache_write;
+        if (!pages_unsaved_since) pages_unsaved_since = std::chrono::steady_clock::now();
         pages_complete = std::find(counted.begin(), counted.end(), false) == counted.end();
         if (pages_complete) {
             counting_session.reset();
             if (!async_content) save_pages();
         }
+    }
+    /** Fork: one damaged chapter must not leave the whole book without page numbers. False when counting has to stop. */
+    bool skip_unreadable_chapter() {
+        if (counting_index == not_counting || counting_index == chapter_index) return false;
+        unreadable_chapters.push_back(counting_index);
+        chapter_pages[counting_index].assign(1, {0});
+        counted[counting_index] = true;
+        counting_index = not_counting;
+        release_counting();
+        pages_complete = std::find(counted.begin(), counted.end(), false) == counted.end();
+        if (pages_complete) {
+            counting_session.reset();
+            if (!async_content) save_pages();
+        }
+        return true;
     }
     void count_pages(const std::function<bool()>& stop);
     void draw_image_error(const graphics::ImageBox& box) {
@@ -3797,7 +3865,7 @@ struct ReaderApp::Impl final : DisplayBackend {
         abandon_content();
         if (counting_job) counting_job->cancel();
         if (cover_job) cover_job->cancel();
-        ContentJob::Request request;
+        const auto request_storage = std::make_unique<ContentJob::Request>(); auto& request = *request_storage;
         request.kind = ContentJob::Kind::LockScreenList;
         request.root = root; request.generation = foreground_generation;
         pending_content = std::move(request);
@@ -3813,7 +3881,7 @@ struct ReaderApp::Impl final : DisplayBackend {
         abandon_content();
         if (counting_job) counting_job->cancel();
         if (cover_job) cover_job->cancel();
-        ContentJob::Request request;
+        const auto request_storage = std::make_unique<ContentJob::Request>(); auto& request = *request_storage;
         request.kind = ContentJob::Kind::LockScreenPreview; request.root = root;
         request.sleep_image = draft.sleep_image; request.sleep_overlay = draft.sleep_overlay;
         request.generation = foreground_generation;
@@ -4261,7 +4329,7 @@ struct ReaderApp::Impl final : DisplayBackend {
     }
     void begin_mapping(ContentJob::Kind kind, const std::string& xpointer = "") {
         abandon_content(); invalidate_counting(); release_counting(); clear_prefetch();
-        ContentJob::Request request;
+        const auto request_storage = std::make_unique<ContentJob::Request>(); auto& request = *request_storage;
         request.kind = kind; request.path = root + "/" + book_path; request.identity = document.metadata();
         request.dom_version = sync_config.dom_version; request.xpointer = xpointer;
         if (kind == ContentJob::Kind::MapUpload) request.record = session.saved_record();

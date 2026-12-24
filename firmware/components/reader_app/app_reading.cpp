@@ -116,8 +116,9 @@ void ReaderApp::Impl::footer() {
         const auto& status = notice();
         if (!status.empty()) text(status, 36, top_for_middle(ui, 18, 1204), 18, 612, 3);
         else if (settings.page_number && !page.opening && !page.glyphs.empty()) {
-            // Fork: the folio appears once the whole book has been counted; chapter openings carry none.
-            if (const auto current = current_page()) center(std::to_string(current), 192, top_for_middle(ui, 18, 1199), 300, 18, 3);
+            // Fork: chapter openings carry no page number; "~" marks one that is still an estimate.
+            if (const auto at = folio(); at.page)
+                center(at.page_text(), 192, top_for_middle(ui, 18, fullscreen_number_middle), 300, 18, 3);
         }
         return;
     }
@@ -338,7 +339,7 @@ void ReaderApp::Impl::count_pages(const std::function<bool()>& stop) {
         (completed_font_scan_slices < font_scan_slice_limit.value_or(1U) || pages_complete || retrying_background_work)) {
         if (!counting_job) {
             if (!font_scan) font_scan = std::make_shared<FileDigest>(body_font_path());
-            ContentJob::Request request;
+            const auto request_storage = std::make_unique<ContentJob::Request>(); auto& request = *request_storage;
             request.font = body_font_path(); request.kind = ContentJob::Kind::FontIdentity;
             request.font_scan = font_scan;
             if (!font_scan_slice_limit) {
@@ -361,12 +362,12 @@ void ReaderApp::Impl::count_pages(const std::function<bool()>& stop) {
             return;
         }
 #endif
-        ContentJob::Request request;
+        const auto request_storage = std::make_unique<ContentJob::Request>(); auto& request = *request_storage;
         request.kind = pages_cache_pending ? ContentJob::Kind::PageCacheRead : ContentJob::Kind::PageCacheWrite;
         request.root = root; request.cache_name = pages_name; request.cache_header = pages_header;
         request.generation = counting_generation;
         if (pages_cache_pending) request.page_linear = page_linearity(spine);
-        else request.page_cache = PageCache{chapter_pages, counted};
+        else request.page_cache = PageCache{chapter_pages, counted_for_cache()};
         counting_job = std::make_unique<ContentJob>(std::move(request));
         if (!counting_job->start()) {
             counting_job.reset(); pages_cache_disabled = true; pages_cache_pending = false;
@@ -397,7 +398,7 @@ void ReaderApp::Impl::count_pages(const std::function<bool()>& stop) {
                 return;
             }
         }
-        ContentJob::Request request;
+        const auto request_storage = std::make_unique<ContentJob::Request>(); auto& request = *request_storage;
         request.root = root; request.path = root + "/" + book_path;
         request.font = body_font_path();
         request.pagination_identity = document.metadata_snapshot();
@@ -440,7 +441,7 @@ void ReaderApp::Impl::count_pages(const std::function<bool()>& stop) {
             return;
         else if (memory_error(detail))
             defer_counting();
-        else
+        else if (!skip_unreadable_chapter())
             pages_failed = true;
         return;
     }

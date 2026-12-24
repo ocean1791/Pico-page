@@ -85,7 +85,7 @@ bool apply(toml_datum_t table, bool book, ReaderSettings& settings, ConfigDiagno
         !allowed_fields(toml_get(table, "display"), {"refresh_preset", "balanced_full_refresh_pages", "fast_full_refresh_pages"}, "display", diagnostic) ||
         !allowed_fields(toml_get(table, "library"), {"roots", "view", "sort", "folders", "home", "flat"}, "library", diagnostic) ||
         !allowed_fields(toml_get(table, "dictionary"), {"enabled"}, "dictionary", diagnostic) ||
-        !allowed_fields(toml_get(table, "system"), {"language", "timezone", "ui_size", "ui_font"}, "system", diagnostic) ||
+        !allowed_fields(toml_get(table, "system"), {"language", "timezone", "ui_size", "ui_font", "bundled_font_adopted"}, "system", diagnostic) ||
         !allowed_fields(toml_get(table, "onboarding"), {"done", "in_progress"}, "onboarding", diagnostic) ||
         !allowed_fields(toml_get(table, "statistics"), {"enabled", "minimum_seconds", "maximum_seconds", "language"}, "statistics", diagnostic) ||
         !allowed_fields(toml_get(table, "network"), {"wifi_enabled"}, "network", diagnostic) ||
@@ -147,7 +147,8 @@ bool apply(toml_datum_t table, bool book, ReaderSettings& settings, ConfigDiagno
     }
 
     for (const auto& [key, target] : {std::pair<const char*, bool*>{"reader.book_opening", &settings.book_opening},
-                                      std::pair<const char*, bool*>{"reader.page_number", &settings.page_number}}) {
+                                      std::pair<const char*, bool*>{"reader.page_number", &settings.page_number},
+                                      std::pair<const char*, bool*>{"system.bundled_font_adopted", &settings.bundled_font_adopted}}) {
         value = toml_seek(table, key);
         if (value.type == TOML_UNKNOWN) continue;
         diagnostic.field = key;
@@ -501,6 +502,7 @@ SettingValues setting_values(const ReaderSettings& values, bool global = false) 
         fields.emplace_back("keys.screen_home", values.screen_home ? "true" : "false");
         fields.emplace_back("system.ui_size", quoted(values.ui_size));
         fields.emplace_back("system.ui_font", quoted(values.ui_font));
+        fields.emplace_back("system.bundled_font_adopted", values.bundled_font_adopted ? "true" : "false");
         fields.emplace_back("power.auto_sleep_minutes", std::to_string(values.auto_sleep_minutes));
         fields.emplace_back("power.sleep_screen", quoted(values.sleep_screen));
         fields.emplace_back("power.sleep_image", quoted(values.sleep_image));

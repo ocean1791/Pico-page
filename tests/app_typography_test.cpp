@@ -1017,6 +1017,84 @@ static void chapter_label_pages_test(const fs::path& font) {
     assert(labels > 100);
 }
 
+// Fork: how a chapter's number and name are told apart, whatever way the book writes them.
+static void title_forms_test(const fs::path& font) {
+    graphics::Font body;
+    assert(body.open(font.string()));
+    struct Case { std::u32string title; std::size_t name; };  // name: where the second line starts, 0 for one line
+    const Case cases[] = {
+        {U"Chương 1: Gió", 10}, {U"CHƯƠNG 12 - Gió", 12}, {U"Chương 7. Gió", 10}, {U"Chương 12 Gió", 10}, {U"3: Gió", 3}, {U"VI. Gió", 4},
+        {U"05 - Gió", 5}, {U"Quyển 2 Chương 5: Gió", 18}, {U"Chương Mười Hai: Gió", 17}, {U"Chapter 3: Wind", 11}, {U"Hồi 5: Gió", 7},
+        {U"1984", 0}, {U"7 Chú lùn", 0}, {U"2.5 triệu", 0}, {U"12/3", 0}, {U"X-Men", 0}, {U"Bài hát 3", 0}, {U"Phần thưởng", 0},
+        {U"Phần 2 của tôi", 0}, {U"Thứ 3 Ngày Tận Thế", 0}, {U"Chương 8", 0}};
+    for (const auto& item : cases) {
+        Chapter chapter;
+        chapter.resource = "chapter.xhtml";
+        const auto block = [&](const std::u32string& text, BlockKind kind) {
+            const auto begin = static_cast<std::uint32_t>(chapter.text.size());
+            chapter.text += text;
+            chapter.blocks.push_back({begin, static_cast<std::uint32_t>(chapter.text.size()), kind});
+            TextRun run;
+            run.begin = begin; run.end = static_cast<std::uint32_t>(chapter.text.size());
+            chapter.runs.push_back(run);
+            chapter.text += U"\n";
+        };
+        block(item.title, BlockKind::Heading);
+        for (int i = 0; i < 3; ++i) block(U"Plain text of a paragraph that runs over a few lines of the page and then stops here.", BlockKind::Paragraph);
+        graphics::LayoutSpec spec;
+        spec.font_px = 25; spec.line_height = 40; spec.book_opening = true;
+        const auto page = plan_content(body, chapter, 0, spec, true);
+        assert(page.error.empty());
+        std::vector<std::size_t> starts;
+        for (const auto& line : page.lines) if (line.start < item.title.size()) starts.push_back(line.start);
+        const auto wanted = item.name ? std::vector<std::size_t>{0, item.name} : std::vector<std::size_t>{0};
+        if (starts != wanted) std::cerr << "Title form " << (&item - cases) << " starts lines at " << (starts.size() > 1 ? starts[1] : 0) << "\n";
+        assert(starts == wanted);
+    }
+}
+
+// Fork: a chapter that cannot be read must not take the page numbers of the whole book away, the number keeps clear of
+// the screen edge, and the bundled font becomes the default once without overriding a font chosen later.
+static void page_number_test(const fs::path& root, const fs::path& fixtures, const fs::path& font) {
+    fs::create_directories(root / "Books"); fs::create_directories(root / "Fonts");
+    fs::copy_file(fixtures / "stream-unreadable-chapter.epub", root / "Books/a.epub");
+    fs::copy_file(font, root / "Fonts/Other.ttf");
+    write(root / "PicoPage/settings.toml",
+          "schema_version = 1\n[system]\nlanguage = \"vi\"\nui_font = \"serif\"\nbundled_font_adopted = false\n[onboarding]\ndone = true\n"
+          "[reader]\nfont = \"Fonts/Other.ttf\"\nfullscreen_reading = true\noriginal_epub = false\npage_number = true\n");
+    const std::string book = "Books/a.epub";
+    FileStore store(root.string());
+    const auto number = [](const ReaderApp& app) {
+        int top = 1216, bottom = 0;
+        for (int y = 1174; y < 1216; ++y)
+            for (int x = 150; x < 534; ++x)
+                if (app.canvas().pixel(x, y) < 15) { top = std::min(top, y); bottom = std::max(bottom, y); }
+        return std::make_pair(top, bottom);
+    };
+    {
+        ReaderApp app(root.string(), "page-number", true, true); Driver d{app};
+        assert(app.initialize()); d.present();
+        assert(store.load_settings().settings.font == "Fonts/VollkornBook-Regular.ttf");
+        opened(app, book); d.present(); d.complete_content();
+        unsigned numbered = 0;
+        for (int i = 0; i < 6 && app.view() == View::Reading; ++i) {
+            const auto [top, bottom] = number(app);
+            if (bottom) { assert(top >= 1174 && bottom <= 1200); ++numbered; }
+            d.key(Input::K3); if (app.pending_frame()) d.present();
+            d.complete_content();
+        }
+        assert(numbered >= 4);
+    }
+    auto snapshot = store.settings_snapshot();
+    auto values = snapshot.config.settings;
+    values.font = "Fonts/Other.ttf";
+    std::string detail;
+    assert(store.apply_settings(snapshot, values, false, detail) == StoreStatus::Ok);
+    ReaderApp app(root.string(), "page-number", true, true); Driver d{app};
+    assert(app.initialize()); d.present();
+    assert(store.load_settings().settings.font == "Fonts/Other.ttf");
+}
+
 // Fork: every control of the paged typography sheet, tapped the way a reader taps it, with other books in the library.
 // Preset and title-font ids once overlapped the library entry range, so a tap opened another book.
 static void typography_sheet_controls_test(const fs::path& root, const fs::path& fixtures, const fs::path& font, bool async) {
@@ -1095,14 +1173,15 @@ static void typography_sheet_controls_test(const fs::path& root, const fs::path&
     d.tap(apply_x, apply_y); settle();
     assert(app.view() == View::Reading && store.load_settings(book).settings.fullscreen_reading &&
            store.load_settings(book).settings.page_number);
-    // The bundled reading font reaches the card only when it is chosen.
+    // The bundled reading font never touches the card, and a damaged copy left there by 0.18.0 is ignored.
     const auto bundled = root / "Fonts/VollkornBook-Regular.ttf";
     assert(!fs::exists(bundled));
+    { std::ofstream damaged(bundled); damaged << "damaged"; }
     open_sheet(); first_page();
     d.tap(300, body_font_y); settle();
     d.tap(540, 1040); settle();
     d.tap(300, 760); settle();
-    assert(fs::exists(bundled) && fs::file_size(bundled) > 20000 && !fs::exists(bundled.string() + ".part"));
+    assert(fs::file_size(bundled) == 7 && !fs::exists(bundled.string() + ".part"));
     d.tap(500, 1150); settle();
     d.tap(apply_x, apply_y); settle();
     assert(app.view() == View::Reading && store.load_settings(book).settings.font == "Fonts/VollkornBook-Regular.ttf");
@@ -1145,6 +1224,8 @@ void run_app_typography_suite(const Context& ctx) {
     font_picker_image_test(card / "FontPickerImage", fixtures, ctx.font);
     chapter_label_pages_test(ctx.font);
     book_opening_pages_test(ctx.font);
+    title_forms_test(ctx.font);
+    page_number_test(card / "PageNumber", fixtures, ctx.font);
     typography_sheet_controls_test(card / "TypographySheetSync", fixtures, ctx.font, false);
     typography_sheet_controls_test(card / "TypographySheetAsync", fixtures, ctx.font, true);
 }

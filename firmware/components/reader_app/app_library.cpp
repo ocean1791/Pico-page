@@ -174,7 +174,7 @@ bool ReaderApp::Impl::poll_library_scan(bool input_pending) {
         draw_library(); overlay();
         return true;
     }
-    ContentJob::Request request;
+    const auto request_storage = std::make_unique<ContentJob::Request>(); auto& request = *request_storage;
     request.kind = ContentJob::Kind::LibraryScan;
     request.root = root;
     request.relative_path = folder;

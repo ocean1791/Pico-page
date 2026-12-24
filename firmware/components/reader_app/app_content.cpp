@@ -32,7 +32,7 @@ void ReaderApp::Impl::prepare_chapter() {
     yield_counting_session();
     if (!counting_memory(document.spine()[index].bytes) ||
         !chapter_memory_available(4U * std::min(document.spine()[index].bytes, 2 * kChapterPartScalars))) return;
-    ContentJob::Request request;
+    const auto request_storage = std::make_unique<ContentJob::Request>(); auto& request = *request_storage;
     request.kind = ContentJob::Kind::Chapter; request.target = ContentJob::Target::Start;
     request.chapter_prefetch = true;
     request.layout.original_epub = reading_detail() == ChapterLoad::Original;
@@ -285,7 +285,7 @@ bool ReaderApp::Impl::begin_image(std::size_t start, const graphics::Page& plann
     abandon_content(ChapterCacheRetention::Keep);
     yield_counting_session();
     release_counting();
-    ContentJob::Request request;
+    const auto request_storage = std::make_unique<ContentJob::Request>(); auto& request = *request_storage;
     request.kind = ContentJob::Kind::Image;
     PP_DIAGNOSTIC(
         request.diagnostic_session = diagnostic_session;
@@ -342,7 +342,7 @@ bool ReaderApp::Impl::begin_chapter(std::size_t index, std::uint32_t part, Conte
     abandon_content();
     invalidate_counting();
     release_counting();
-    ContentJob::Request request;
+    const auto request_storage = std::make_unique<ContentJob::Request>(); auto& request = *request_storage;
     request.kind = ContentJob::Kind::Chapter; request.target = target; request.page_turn_origin = origin;
     chapter_session = continuing_session ? std::move(continuing_session) : std::make_shared<ChapterSession>();
     chapter_stream_bytes = continuing_bytes;
@@ -458,7 +458,7 @@ void ReaderApp::Impl::start_image_warm(const graphics::Page& planned, const grap
     if (heap_caps_get_free_size(MALLOC_CAP_SPIRAM) < ContentJob::cold_image_memory_required_bytes + 1024U * 1024 ||
         heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM) < 684U * 1216U / 2 + 64U * 1024) return;
 #endif
-    ContentJob::Request request;
+    const auto request_storage = std::make_unique<ContentJob::Request>(); auto& request = *request_storage;
     request.kind = ContentJob::Kind::Image;
     request.warm_image_only = true;
     request.root = root; request.path = root + "/" + book_path; request.identity = document.metadata();
@@ -689,12 +689,11 @@ void ReaderApp::Impl::poll_content(bool allow_inline) {
 
 void ReaderApp::Impl::finish_chapter(ContentJob& job, PageTurnOrigin origin) {
     if (memory_error(job.result.error) && (recent_chapter_cache || job.request.content_cache || job.request.chapter_session)) {
-        auto retry = job.request;
+        auto& retry = pending_content.emplace(job.request);
         retry.page_turn_origin = origin;
         retry.content_cache.reset(); retry.content_cache_write_needed = false;
         retry.chapter_session.reset(); chapter_session.reset(); chapter_stream_bytes = 0;
         recent_chapter_cache.reset(); recent_cache_write_needed = false;
-        pending_content = std::move(retry);
         return;
     }
     chapter_stream_bytes = job.request.chapter_session == chapter_session ? job.result.chapter_stream_bytes : 0;
@@ -781,7 +780,7 @@ void ReaderApp::Impl::poll_counting_job() {
         return;
     }
     if (request.kind == ContentJob::Kind::PageCacheWrite) {
-        if (result.cache_finished) counted_chapters_since_cache_write = 0;
+        if (result.cache_finished) { counted_chapters_since_cache_write = 0; pages_unsaved_since.reset(); }
         else if (!result.error.empty()) pages_cache_disabled = true;
         return;
     }
@@ -814,7 +813,7 @@ void ReaderApp::Impl::poll_counting_job() {
             return;
         }
         if (memory_error(result.error)) defer_counting();
-        else pages_failed = true;
+        else if (!result.chapter_unreadable || !skip_unreadable_chapter()) pages_failed = true;
         return;
     }
     auto& starts = chapter_pages[counting_index][counting_part];
@@ -838,7 +837,7 @@ void ReaderApp::Impl::poll_counting_job() {
 
 bool ReaderApp::Impl::schedule_cover_warmup() {
     if (!async_content || !library_work_allowed() || library_listing_dirty) return false;
-    ContentJob::Request request;
+    const auto request_storage = std::make_unique<ContentJob::Request>(); auto& request = *request_storage;
     request.kind = ContentJob::Kind::LibraryCovers;
     request.root = root;
     request.generation = cover_generation;

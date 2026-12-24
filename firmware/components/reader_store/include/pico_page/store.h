@@ -126,7 +126,11 @@ struct ReaderSettings {
     i18n::Language language = i18n::Language::SimplifiedChinese;
     int timezone_offset_minutes = clock_time::default_offset_minutes;
     StatisticsOptions statistics;
+#ifdef ESP_PLATFORM
+    std::string font = "Fonts/VollkornBook-Regular.ttf";  // Fork: built into the firmware.
+#else
     std::string font = "Fonts/LXGWWenKai-Regular.ttf";
+#endif
     std::string font_weight = "regular";  // light, regular, medium or bold; unsupported heavier weights are synthesized.
     int original_weight_adjustment = 0;
     int font_size_px = 38;
@@ -185,6 +189,12 @@ struct ReaderSettings {
     std::string ui_font = "serif";
 #else
     std::string ui_font = "sans";
+#endif
+    /** Fork, global only: false until the bundled reading font has once been made the default on this card. */
+#ifdef ESP_PLATFORM
+    bool bundled_font_adopted = false;
+#else
+    bool bundled_font_adopted = true;
 #endif
     // Global only: dashboard (home screen with the current book and a 2x2 menu) or classic (library first).
 #ifdef ESP_PLATFORM

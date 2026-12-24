@@ -1,5 +1,6 @@
 #include "pico_page/runtime.h"
 #include "display_compatibility.h"
+#include "restart_note.h"
 #include "pico_page/app.h"
 #include "pico_page/battery_estimate.h"
 #include "pico_page/console.h"
@@ -9,6 +10,7 @@
 #include "pico_page/released_tap.h"
 #include "pico_page/sleep_input.h"
 #include "pico_page/store.h"
+#include "esp_app_desc.h"
 #include "esp_log.h"
 #include "esp_heap_caps.h"
 #include "esp_mac.h"
@@ -689,6 +691,7 @@ void pico_page::runtime::run() {
             return;
         }
     }
+    if (card) pico_page::runtime::record_sudden_restart(card, esp_app_get_description()->version);
     if (!card) {
         app->card_unavailable(pico_page::platform::card_start_issue());
         present(*app);
@@ -1077,6 +1080,7 @@ void pico_page::runtime::run() {
             const auto dispatched = esp_timer_get_time();
 #endif
             PP_DIAGNOSTIC(const auto measurement = diag::begin(diag::Kind::Input, {0, 0, 0, end.sequence});)
+            pico_page::runtime::remember_input(static_cast<int>(app->view()), input.touch ? input.x : -1, input.touch ? input.y : -1);
             app->input(input);
             input.event.phase = pico_page::Phase::End;
             app->input(input);

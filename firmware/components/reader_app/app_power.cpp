@@ -34,7 +34,7 @@ bool draw_default_sleep_cover(graphics::Canvas& canvas) {
 }
 
 void ReaderApp::Impl::prepare_custom_sleep(bool sleeping) {
-    ContentJob::Request request;
+    const auto request_storage = std::make_unique<ContentJob::Request>(); auto& request = *request_storage;
     request.kind = ContentJob::Kind::LockScreen; request.root = root;
     request.sleep_image = settings.sleep_image; request.generation = counting_generation;
     request.sleep_overlay = settings.sleep_overlay;

@@ -38,7 +38,7 @@ void ContentJob::read_dictionary() {
         }
 #endif
         graphics::Font font;
-        if ((!request.font.empty() && !font.open(request.font)) || (request.font.empty() && !font.open_fallback())) {
+        if (!open_reading_font(font, request.font)) {
             finish({dictionary::Status::IoError, "Dictionary font cannot be opened"}); return;
         }
         auto cursor = request.dictionary_cursor;

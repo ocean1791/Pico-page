@@ -544,16 +544,26 @@ bool short_title_text(const std::u32string& text, const TextBlock& block) {
     // Fork: a date line such as "(1-4.6.1666)" or "480 Tr.CN" under a title belongs to the title group.
     return latin || (digit && !other && length <= 32);
 }
+// Fork: "Chương 12: ..." names a chapter even when it is long or ends like a sentence.
+bool labelled_title_text(const std::u32string& text, const TextBlock& block);
+bool label_text_only(const std::u32string& text, const TextBlock& block);
 TitleRole title_role(const Chapter& source, std::vector<TextBlock>::const_iterator target) {
     // EPUB only: TXT chapters have no resource and use their own heading detection.
-    if (source.resource.empty() || source.resource == "text" || source.part != 0 || source.starts_in_paragraph || target->kind != BlockKind::Paragraph)
-        return TitleRole::None;
+    if (source.resource.empty() || source.resource == "text" || target->kind != BlockKind::Paragraph) return TitleRole::None;
+    // A chapter that starts inside a file: its title paragraph, then the name when the title is only a label.
+    if (target != source.blocks.begin() && !source.toc_breaks.empty()) {
+        if (toc_break(source, *target)) return short_title_text(source.text, *target) || labelled_title_text(source.text, *target) ? TitleRole::Main : TitleRole::None;
+        const auto above = std::prev(target);
+        if (above->kind == BlockKind::Paragraph && toc_break(source, *above) && label_text_only(source.text, *above) &&
+            short_title_text(source.text, *target)) return TitleRole::Sub;
+    }
+    if (source.part != 0 || source.starts_in_paragraph) return TitleRole::None;
     bool main_taken = false;
     unsigned text_blocks = 0, visited = 0;
     for (auto it = source.blocks.begin(); it != source.blocks.end() && text_blocks < 4 && visited < 16; ++it, ++visited) {
         if (it->kind == BlockKind::Image) continue;
         if (it->kind == BlockKind::Heading) { main_taken = true; ++text_blocks; continue; }
-        if (it->kind != BlockKind::Paragraph || !short_title_text(source.text, *it)) return TitleRole::None;
+        if (it->kind != BlockKind::Paragraph || !(short_title_text(source.text, *it) || (!main_taken && labelled_title_text(source.text, *it)))) return TitleRole::None;
         if (it == target) return main_taken ? TitleRole::Sub : TitleRole::Main;
         main_taken = true;
         ++text_blocks;
@@ -611,49 +621,6 @@ bool chapter_opening(const Chapter& source, std::vector<TextBlock>::const_iterat
         if (it->kind != BlockKind::Image) return false;
     return true;
 }
-char32_t lower_latin(char32_t c) {
-    if ((c >= U'A' && c <= U'Z') || (c >= 0xC0 && c <= 0xDE && c != 0xD7)) return c + 32;
-    if ((c >= 0x100 && c <= 0x137) || (c >= 0x14A && c <= 0x177) || (c >= 0x1EA0 && c <= 0x1EF9)) return c | 1;
-    return c == 0x1A0 ? 0x1A1 : c == 0x1AF ? 0x1B0 : c;
-}
-// Fork: true when the block starts with "Chương", "Phần"... and a space; number is where its number begins.
-bool chapter_label_word(const std::u32string& text, const TextBlock& block, std::size_t& number) {
-    const auto end = std::min<std::size_t>(block.end, text.size());
-    auto i = static_cast<std::size_t>(block.begin);
-    const auto space = [](char32_t c) { return c == U' ' || c == 0xA0 || c == U'\t' || c == U'\n' || c == U'\r'; };
-    while (i < end && space(text[i])) ++i;
-    static const std::u32string_view words[] = {U"chương", U"chapter", U"phần", U"hồi", U"quyển", U"tập", U"part", U"book", U"kỳ", U"bài"};
-    for (const auto word : words) {
-        if (end - i < word.size() + 2 || !space(text[i + word.size()])) continue;
-        if (!std::equal(word.begin(), word.end(), text.begin() + static_cast<std::ptrdiff_t>(i),
-                        [](char32_t a, char32_t b) { return a == lower_latin(b); })) continue;
-        i += word.size();
-        while (i < end && space(text[i])) ++i;
-        number = i;
-        return i < end;
-    }
-    return false;
-}
-// Fork: "Chương 1: Tên chương" is set as two centred lines, a small "Chương 1" label above the title.
-// Returns the label end (the separator) and sets title_start, or returns 0 when the heading has no such label.
-std::size_t chapter_label_split(const std::u32string& text, const TextBlock& block, std::size_t& title_start) {
-    std::size_t number = 0;
-    if (!chapter_label_word(text, block, number)) return 0;
-    const auto end = std::min<std::size_t>(block.end, text.size());
-    const auto space = [](char32_t c) { return c == U' ' || c == 0xA0 || c == U'\t' || c == U'\n' || c == U'\r'; };
-    auto i = number;
-    while (i < end && !space(text[i]) && text[i] != U':' && text[i] != U'.' && text[i] != U'-' &&
-           text[i] != 0x2013 && text[i] != 0x2014 && i - number < 12) ++i;
-    if (i == number) return 0;
-    const auto label_end = i;
-    while (i < end && space(text[i])) ++i;
-    if (i >= end || !(text[i] == U':' || text[i] == U'.' || text[i] == U'-' || text[i] == 0x2013 || text[i] == 0x2014)) return 0;
-    ++i;
-    while (i < end && space(text[i])) ++i;
-    if (end - i < 2) return 0;
-    title_start = i;
-    return label_end;
-}
 // Fork: scene breaks are centred in EPUB text; plain text keeps its own line structure.
 bool centred_break(const Chapter& source, const TextBlock& block) {
     return !source.resource.empty() && source.resource != "text" && block.kind == BlockKind::Paragraph &&
@@ -665,32 +632,6 @@ bool has_scene_break(const Chapter& source) {
             [&](const TextBlock& block) { return centred_break(source, block); });
     return source.scene_break_ready > 0;
 }
-// Fork: a heading that is nothing but "Chương 4" or "Phần Hai"; the name follows in the next block.
-bool label_only(const std::u32string& text, const TextBlock& block) {
-    std::size_t number = 0;
-    if (!chapter_label_word(text, block, number)) return false;
-    static const std::u32string_view words[] = {U"một", U"hai", U"ba", U"bốn", U"tư", U"năm", U"lăm", U"sáu", U"bảy", U"bẩy", U"tám",
-        U"chín", U"mười", U"mươi", U"mốt", U"nhất", U"nhì", U"thứ", U"one", U"two", U"three", U"four", U"five", U"six", U"seven",
-        U"eight", U"nine", U"ten", U"eleven", U"twelve"};
-    const auto end = std::min<std::size_t>(block.end, text.size());
-    const auto space = [](char32_t c) { return c == U' ' || c == 0xA0 || c == U'\t' || c == U'\n' || c == U'\r'; };
-    unsigned tokens = 0;
-    for (auto i = number; i < end;) {
-        if (space(text[i])) { ++i; continue; }
-        std::u32string token;
-        bool digits = true, roman = true;
-        while (i < end && !space(text[i]) && token.size() < 12) {
-            const char32_t c = text[i++];
-            if (c == U'.' && (i >= end || space(text[i]))) break;
-            digits = digits && c >= U'0' && c <= U'9';
-            roman = roman && std::u32string_view(U"IVXLCDM").find(c) != std::u32string_view::npos;
-            token += lower_latin(c);
-        }
-        if (token.empty() || (!digits && !roman && std::find(std::begin(words), std::end(words), token) == std::end(words))) return false;
-        ++tokens;
-    }
-    return tokens > 0 && tokens <= 4;
-}
 char32_t upper_latin(char32_t c) {
     if ((c >= U'a' && c <= U'z') || (c >= 0xE0 && c <= 0xFE && c != 0xF7)) return c - 32;
     if ((c >= 0x100 && c <= 0x137) || (c >= 0x14A && c <= 0x177) || c == 0x1A1 || (c >= 0x1EA0 && c <= 0x1EF9))
@@ -700,6 +641,123 @@ char32_t upper_latin(char32_t c) {
 bool capital_latin(char32_t c) {
     return (c >= U'A' && c <= U'Z') || (c >= 0xC0 && c <= 0xDE && c != 0xD7) || c == 0x102 || c == 0x110 || c == 0x128 ||
            c == 0x168 || c == 0x1A0 || c == 0x1AF || (c >= 0x1EA0 && c <= 0x1EF9 && !(c & 1));
+}
+char32_t base_latin(char32_t c) {
+    c = c >= U'A' && c <= U'Z' ? c + 32 : c;
+    if (c < 0xC0) return c;
+    const auto within = [c](char32_t first, char32_t last) { return c >= first && c <= last; };
+    if (within(0xC0, 0xC5) || within(0xE0, 0xE5) || within(0x102, 0x103) || within(0x1EA0, 0x1EB7)) return U'a';
+    if (within(0xC8, 0xCB) || within(0xE8, 0xEB) || within(0x1EB8, 0x1EC7)) return U'e';
+    if (within(0xCC, 0xCF) || within(0xEC, 0xEF) || within(0x128, 0x129) || within(0x1EC8, 0x1ECB)) return U'i';
+    if (within(0xD2, 0xD6) || within(0xF2, 0xF6) || within(0x1A0, 0x1A1) || within(0x1ECC, 0x1EE3)) return U'o';
+    if (within(0xD9, 0xDC) || within(0xF9, 0xFC) || within(0x168, 0x169) || within(0x1AF, 0x1B0) || within(0x1EE4, 0x1EF1)) return U'u';
+    if (c == 0xDD || c == 0xFD || within(0x1EF2, 0x1EF9)) return U'y';
+    return within(0x110, 0x111) ? U'd' : c;
+}
+bool title_space(char32_t c) { return c == U' ' || c == 0xA0 || c == U'\t' || c == U'\n' || c == U'\r' || c == 0x3000 || (c >= 0x2000 && c <= 0x200B); }
+bool title_separator(char32_t c) {
+    return c == U':' || c == U'.' || c == U'-' || c == U')' || c == U'|' || c == U'~' || c == U'/' || c == 0xB7 || c == 0x2022 ||
+           (c >= 0x2010 && c <= 0x2015) || c == 0x2026 || c == 0x3001 || c == 0xFF0E || c == 0xFF1A;
+}
+/** Fork: a chapter label such as "Chương 1", "Quyển 2 Chương 5" or a bare "3" at the start of a title. */
+struct ChapterLabel {
+    std::size_t end = 0;    // where the label stops; 0 when the block has none
+    std::size_t title = 0;  // where the name begins; 0 when the block holds nothing but the label
+    bool bare = false;
+};
+/** Bare numbers ("3: Tên", "IV. Tên") are accepted only on request: inside a chapter they are list items or sub-sections. */
+ChapterLabel chapter_label(const std::u32string& text, const TextBlock& block, bool allow_bare) {
+    constexpr std::size_t kWordScalars = 14;
+    static constexpr std::u32string_view words[] = {U"chuong", U"chapter", U"chap", U"phan", U"hoi", U"quyen", U"cuon", U"tap", U"part",
+        U"book", U"volume", U"ky", U"bai", U"thien", U"tiet", U"man", U"ngoai truyen", U"phien ngoai"};
+    static constexpr std::u32string_view numerals[] = {U"mot", U"hai", U"ba", U"bon", U"tu", U"nam", U"lam", U"sau", U"bay", U"tam", U"chin",
+        U"muoi", U"tram", U"linh", U"le", U"nhat", U"nhi", U"thu", U"one", U"two", U"three", U"four", U"five", U"six", U"seven", U"eight",
+        U"nine", U"ten", U"eleven", U"twelve"};
+    const auto end = std::min<std::size_t>(block.end, text.size());
+    const auto digit = [](char32_t c) { return c >= U'0' && c <= U'9'; };
+    const auto letter = [](char32_t c) { return (c >= U'a' && c <= U'z') || (c >= U'A' && c <= U'Z') || c >= 0xC0; };
+    const auto combining = [](char32_t c) { return c >= 0x300 && c <= 0x36F; };
+    const auto skip_space = [&](std::size_t i) { while (i < end && title_space(text[i])) ++i; return i; };
+    // Reads one word without its accents; decomposed accents are skipped.
+    const auto fold_word = [&](std::size_t i, std::u32string& folded) {
+        folded.clear();
+        for (; i < end && (letter(text[i]) || combining(text[i])) && folded.size() <= kWordScalars; ++i)
+            if (!combining(text[i])) folded += base_latin(text[i]);
+        return i;
+    };
+    const auto roman = [&](std::size_t from, std::size_t to, std::u32string_view symbols) {
+        for (auto i = from; i < to; ++i) if (symbols.find(text[i]) == std::u32string_view::npos) return false;
+        return to > from && to - from <= 8;
+    };
+    std::u32string word, second;
+    // A number: "12", "3.1", "1-2", "5B", "XIV" or, after a label word, "Hai Mươi Mốt".
+    const auto number_end = [&](std::size_t i, bool bare, bool& spelled) -> std::size_t {
+        spelled = false;
+        if (i >= end) return 0;
+        if (digit(text[i])) {
+            const auto from = i;
+            while (i < end && (digit(text[i]) || (!bare && i + 1 < end && digit(text[i + 1]) &&
+                   (text[i] == U'.' || text[i] == U'-' || text[i] == U'/' || text[i] == 0x2013)))) ++i;
+            if (!bare && i < end && letter(text[i]) && (i + 1 >= end || !(letter(text[i + 1]) || combining(text[i + 1])))) ++i;
+            return i - from <= (bare ? 4U : 12U) ? i : 0;
+        }
+        auto stop = i;
+        while (stop < end && letter(text[stop])) ++stop;
+        if ((stop >= end || !combining(text[stop])) && roman(i, stop, bare ? U"IVXL" : U"IVXLCDM")) return stop;
+        if (bare) return 0;
+        std::size_t found = 0;
+        for (unsigned tokens = 0; tokens < 5; ++tokens) {
+            stop = fold_word(i, word);
+            if (std::find(std::begin(numerals), std::end(numerals), word) == std::end(numerals)) break;
+            found = stop; spelled = true;
+            i = skip_space(stop);
+        }
+        return found;
+    };
+    ChapterLabel label;
+    bool spelled = false;
+    auto i = skip_space(block.begin);
+    for (unsigned level = 0; level < 3; ++level) {
+        auto after = fold_word(i, word);
+        if (word == U"ngoai" || word == U"phien") {
+            const auto next = fold_word(skip_space(after), second);
+            word += U' '; word += second; after = next;
+        }
+        if (std::find(std::begin(words), std::end(words), word) == std::end(words)) break;
+        const auto number = number_end(skip_space(after), false, spelled);
+        if (!number) break;
+        label.end = number;
+        i = number;
+        while (i < end && (title_space(text[i]) || title_separator(text[i]) || text[i] == U',')) ++i;
+    }
+    if (!label.end) {
+        if (!allow_bare) return {};
+        label.end = number_end(i, true, spelled);
+        label.bare = true;
+        if (!label.end) return {};
+    }
+    i = label.end;
+    bool separated = false, spaced = false;
+    for (; i < end && (title_space(text[i]) || title_separator(text[i])); ++i) {
+        if (title_separator(text[i])) { separated = true; spaced = false; }
+        else { spaced = true; separated = separated || text[i] == U'\n'; }
+    }
+    if (i >= end) return label;
+    // "3.5 triệu", "10:30", "1-4", "X-Men" and "V.I.P" are not a number and a name.
+    if (label.bare && (!separated || (!spaced && (digit(text[i]) || !digit(text[label.end - 1]))))) return {};
+    const char32_t first = text[i];
+    const bool named = capital_latin(first) || first == U'"' || first == 0x201C || first == 0x2018 || first == 0xAB;
+    if (!separated && (spelled || !spaced || !named)) return {};
+    if (end - i < 2) return {};
+    label.title = i;
+    return label;
+}
+bool labelled_title_text(const std::u32string& text, const TextBlock& block) {
+    return block.end - block.begin <= 120 && chapter_label(text, block, false).title != 0;
+}
+bool label_text_only(const std::u32string& text, const TextBlock& block) {
+    const auto label = block.end - block.begin <= 40 ? chapter_label(text, block, true) : ChapterLabel{};
+    return label.end && !label.title;
 }
 constexpr int kInitialRows = 3, kInitialMaxPx = 210;  // the glyph bitmap must stay well inside the face's 48 KB cache
 /**
@@ -768,11 +826,11 @@ graphics::Page plan_page_rows(graphics::Font& font, const Chapter& source, std::
     int top = spec.top;
     const int bottom = spec.top + spec.height;
     std::size_t cursor = start;
-    bool opened_chapter = false, opening_group = false, named = false, initial_due = false;
+    bool opened_chapter = false, opening_group = false, named = false, labelled = false, initial_due = false;
     // Without a chosen title font, the built-in title face is for chapter openings only.
     const std::uint8_t heading_slot = fonts && spec.heading_font != kBuiltinTitleFont ? fonts->heading_slot : 0;
     // Fork: the page as it was before a chapter label, restored when the title below the label does not fit.
-    struct BeforeLabel { bool active = false; std::size_t lines = 0, glyphs = 0; graphics::Page tail; int top = 0; } before_label;
+    struct BeforeLabel { bool set = false, active = false; std::size_t lines = 0, glyphs = 0; graphics::Page tail; int top = 0; } before_label;
     std::size_t labelled_title = 0;
     const auto title_moved = [&](std::size_t at) {
         if (!before_label.active || at != labelled_title) return;
@@ -802,7 +860,8 @@ graphics::Page plan_page_rows(graphics::Font& font, const Chapter& source, std::
             cursor = readable_offset(source, image->end);
             continue;
         }
-        if (page.end > page.start && cursor <= block->begin + 4 && toc_break(source, *block)) break;
+        const bool below_label = before_label.set && cursor == labelled_title;
+        if (page.end > page.start && cursor <= block->begin + 4 && !below_label && toc_break(source, *block)) break;
         const auto title = title_role(source, block);
         const bool heading = block->kind == BlockKind::Heading || title == TitleRole::Main;
         const bool scene = breaks_scenes && title == TitleRole::None && centred_break(source, *block);
@@ -838,13 +897,12 @@ graphics::Page plan_page_rows(graphics::Font& font, const Chapter& source, std::
         if (opening) { top += chapter_drop(spec); opened_chapter = opening_group = page.opening = true; }
         const bool followed = centered && std::next(block) != source.blocks.end() &&
             (std::next(block)->kind == BlockKind::Heading || title_role(source, std::next(block)) != TitleRole::None);
+        const auto parsed = centered && !scene ? chapter_label(source.text, *block, opening_group) : ChapterLabel{};
         // Fork: book-style openings set "CHƯƠNG 4" small and the name large and light, in the title face.
         enum class Light { None, Label, Name } light = Light::None;
         if (spec.book_opening && opening_group && !scene) {
-            const bool lone_label = label_only(source.text, *block);
-            const bool named_above = block != source.blocks.begin() && label_only(source.text, *std::prev(block));
-            if (lone_label && followed) light = Light::Label;
-            else if (!named && (heading || named_above)) light = Light::Name;
+            if (parsed.end && !parsed.title && followed) light = Light::Label;
+            else if (!named && (heading || labelled)) light = Light::Name;
         }
         const int before = centered && top > spec.top && !opening ? (light != Light::None ? spec.font_px / 5 : spec.font_px / 2) : 0;
         if (light == Light::Name) {
@@ -856,19 +914,21 @@ graphics::Page plan_page_rows(graphics::Font& font, const Chapter& source, std::
         part.top = top + before;
         part.height = bottom - part.top;
         // Fork: a "Chương 1:" label goes on its own smaller line above the chapter name.
-        std::size_t section_end = block->end, title_start = 0;
+        std::size_t section_end = block->end;
+        const std::size_t title_start = parsed.title;
         bool label = false;
-        if (heading) {
-            const auto split = chapter_label_split(source.text, *block, title_start);
-            if (split && cursor <= block->begin + 4) {
+        if (heading && parsed.title) {
+            const auto split = parsed.end;
+            if (cursor < split && cursor <= block->begin + 4) {
                 section_end = split; label = true;
                 if (light != Light::None) light = Light::Label;
                 part.font_px = spec.font_px; part.line_height = spec.line_height;
-            } else if (split && cursor >= split && cursor < title_start) cursor = title_start;  // never show the separator
+            } else if (cursor >= split && cursor < title_start) cursor = title_start;  // never show the separator
         }
         // Fork: centre heading lines.
         if (light == Light::Label) {
-            part.font_px = std::max(14, spec.font_px * 4 / 5);
+            // A number standing alone is set larger than "CHƯƠNG 4", or it would read as a footnote mark.
+            part.font_px = parsed.bare ? spec.font_px * 6 / 5 : std::max(14, spec.font_px * 4 / 5);
             part.line_height = part.font_px * 17 / 10;
         }
         graphics::GlyphStyle title_style{part.font_px, part.line_height, heading && !label && light == Light::None};
@@ -903,6 +963,7 @@ graphics::Page plan_page_rows(graphics::Font& font, const Chapter& source, std::
             (!complete || (std::next(block) != source.blocks.end() &&
                            section.next_top + after + spec.line_height > bottom))) { title_moved(cursor); break; }
         if (label) {
+            before_label.set = true;
             before_label.active = page.end > page.start;
             before_label.lines = page.lines.size(); before_label.glyphs = page.glyphs.size();
             before_label.tail.end = page.end; before_label.top = top;
@@ -918,6 +979,7 @@ graphics::Page plan_page_rows(graphics::Font& font, const Chapter& source, std::
         if (!complete) break;
         top += after;
         named = named || light == Light::Name;
+        labelled = labelled || light == Light::Label;
         if (group_end && opening_group) { opening_group = false; initial_due = spec.book_opening; }
         cursor = label ? title_start : readable_offset(source, section.end);
     }
@@ -1137,6 +1199,7 @@ void attach_heading_face(graphics::AuthorFonts& fonts) {
     std::size_t size = 0;
     if (path == kBuiltinHeadingFont) data = builtin_serif_font(size);
     else if (path == kBuiltinTitleFont) data = builtin_title_font(size);
+    else if (is_bundled_reading_font(path)) data = bundled_reading_font(size);
     else {
         if (!bytes) {
             struct stat info{};
@@ -1637,7 +1700,7 @@ void ContentJob::run() {
     }
     if (stop()) return;
     if (!session->font_opened) {
-        session->font_opened = request.font.empty() ? font.open_fallback() : font.open(request.font);
+        session->font_opened = open_reading_font(font, request.font);
         if (!session->font_opened) { result.error = font.error(); return; }
         session->metrics_cached = session->allow_metric_cache && font.cache_horizontal_metrics(chapter_memory_available, stop);
     }
@@ -1664,6 +1727,7 @@ void ContentJob::run() {
                           request.layout.original_epub ? ChapterLoad::OriginalLayout : ChapterLoad::Layout, request.part, stop,
                           request.layout.original_epub ? &loaded : nullptr)) {
             if (result.error == kChapterCancelled) result.error.clear();
+            else result.chapter_unreadable = true;
             return;
         }
         session->chapter_from_cache = loaded.from_disk;
@@ -2632,7 +2696,7 @@ void ContentJob::load_chapter() {
     if (result.author_fonts_stable && request.known_start && *request.known_start < result.chapter.text.size() &&
         (!request.known_end || *request.known_end == result.chapter.text.size())) { result.offset = *request.known_start; return; }
     graphics::Font font;
-    if (!(request.font.empty() ? font.open_fallback() : font.open(request.font))) { result.error = font.error(); return; }
+    if (!(open_reading_font(font, request.font))) { result.error = font.error(); return; }
     const auto limit = request.target == Target::End ? result.chapter.text.size() : request.offset;
     std::size_t start = 0;
     result.offset = 0;

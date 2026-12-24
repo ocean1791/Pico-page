@@ -924,6 +924,11 @@ bool glue(char32_t scalar) {
 }
 
 bool break_after(char32_t previous, char32_t next) {
+    // Fork: nearly every pair in Latin text is letter-letter, letter-space or space-letter; the rules below give the same answers.
+    if (latin_letter(next)) {
+        if (previous == U' ') return true;
+        if (latin_letter(previous)) return false;
+    } else if (next == U' ' && latin_letter(previous)) return false;
     if (glue(previous) || glue(next) || closing(next) || opening(previous) ||
         continues_grapheme(previous, next) || next == 0x200b || next == 0xad || previous == 0xad) return false;
     if (previous == 0x200b) return true;

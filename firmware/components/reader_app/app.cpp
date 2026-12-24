@@ -7,16 +7,14 @@ namespace pico_page {
 const unsigned char* builtin_serif_font(std::size_t& size) { size = sizeof(kUiSerifFont); return kUiSerifFont; }
 const unsigned char* builtin_title_font(std::size_t& size) { size = sizeof(kTitleFont); return kTitleFont; }
 
-bool ReaderApp::Impl::install_reading_font(const std::string& path) const {
-    if (path != kBundledReadingFont || !card_available) return false;
-    const std::string target = root + "/" + path, partial = target + ".part";
-    FILE* file = std::fopen(partial.c_str(), "wb");
-    if (!file) return false;
-    bool okay = std::fwrite(kVollkornFont, 1, sizeof(kVollkornFont), file) == sizeof(kVollkornFont);
-    okay = std::fclose(file) == 0 && okay;
-    okay = okay && std::rename(partial.c_str(), target.c_str()) == 0;
-    if (!okay) std::remove(partial.c_str());
-    return okay;
+const unsigned char* bundled_reading_font(std::size_t& size) { size = sizeof(kVollkornFont); return kVollkornFont; }
+const std::string& bundled_reading_font_identity() {
+    static const std::string identity = "builtin-vollkorn-" + std::to_string(sizeof(kVollkornFont)) + "-1";
+    return identity;
+}
+bool open_reading_font(graphics::Font& font, const std::string& path) {
+    if (path.empty()) return font.open_fallback();
+    return is_bundled_reading_font(path) ? font.open_memory(kVollkornFont, sizeof(kVollkornFont)) : font.open(path);
 }
 
 void ReaderApp::Impl::poll_save() {

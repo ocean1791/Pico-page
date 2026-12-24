@@ -89,6 +89,16 @@ void refresh_heading_face(graphics::AuthorFonts& fonts);
 /** Fork: the built-in serif interface font (Literata subset with Vietnamese), defined in app.cpp. */
 const unsigned char* builtin_serif_font(std::size_t& size);
 const unsigned char* builtin_title_font(std::size_t& size);
+/** Fork: Vollkorn is listed under this path but always read from the firmware, never from the card. */
+inline constexpr char kBundledReadingFont[] = "Fonts/VollkornBook-Regular.ttf";
+inline bool is_bundled_reading_font(std::string_view path) {
+    constexpr std::string_view name = kBundledReadingFont;
+    return path.size() >= name.size() && path.substr(path.size() - name.size()) == name;
+}
+const unsigned char* bundled_reading_font(std::size_t& size);
+const std::string& bundled_reading_font_identity();
+/** Opens a body font by absolute path. Empty selects the firmware's fallback font. */
+bool open_reading_font(graphics::Font& font, const std::string& path);
 
 std::string image_cache_key(const std::string& book_id, const std::string& resource, const graphics::LayoutSpec& spec);
 std::string page_image_cache_key(const std::string& book_id, const graphics::Page& page, const graphics::LayoutSpec& spec);
@@ -167,6 +177,7 @@ public:
         std::string path;
         bool cover = true, status = false, position = false, recently_opened = false;
     };
+    // Fork: over 1 KB. Build one on the heap: glyph drawing below the caller needs 17 KB of a 32 KB stack.
     struct Request {
         std::string path, font;
         std::string sleep_image;
@@ -241,6 +252,7 @@ public:
         graphics::AuthorFonts author_fonts;
         bool author_fonts_stable = true;
         bool pagination_style_unavailable = false;
+        bool chapter_unreadable = false;
         StorageUsage storage;
         StoreStatus cache_status = StoreStatus::IoError;
         std::vector<std::uint32_t> starts;

@@ -118,6 +118,55 @@ std::pair<std::uint64_t, std::uint64_t> ReaderApp::Impl::estimated_position(std:
     return {read, total};
 }
 
+ReaderApp::Impl::Folio ReaderApp::Impl::folio() const {
+    const auto& spine = document.spine();
+    if (chapter_index >= spine.size() || !spine[chapter_index].linear || chapter_index >= chapter_pages.size()) return {};
+    const auto pages_in = [](const PageIndices::value_type& parts) {
+        std::uint64_t pages = 0;
+        for (const auto& starts : parts) pages += starts.size();
+        return pages;
+    };
+    std::uint64_t counted_bytes = 0, counted_pages = 0;
+    for (std::size_t i = 0; i < spine.size(); ++i)
+        if (spine[i].linear && counted[i]) { counted_bytes += spine[i].bytes; counted_pages += pages_in(chapter_pages[i]); }
+    if (counted_pages < 4) {
+        // Nothing measured yet: a full page of Latin or CJK text at this size, with its markup.
+        const int size = std::max(1, settings.font_size_px);
+        const int columns = std::max(1, (684 - 2 * settings.margin_x_px) * 2 / size);
+        const int rows = std::max(1, static_cast<int>((footer_top - reading_top(settings)) / (size * std::max(1.0, static_cast<double>(settings.line_height)))));
+        counted_pages = 1; counted_bytes = static_cast<std::uint64_t>(columns) * rows * 11 / 10;
+    }
+    const auto estimate = [&](std::uint64_t bytes) { return (bytes * counted_pages + counted_bytes / 2) / std::max<std::uint64_t>(1, counted_bytes); };
+    Folio at;
+    at.exact = at.exact_total = true;
+    std::uint64_t before = 0, total = 0;
+    for (std::size_t i = 0; i < spine.size(); ++i) {
+        if (!spine[i].linear) continue;
+        const auto pages = counted[i] ? pages_in(chapter_pages[i]) : std::max<std::uint64_t>(1, estimate(spine[i].bytes));
+        if (i < chapter_index) { before += pages; at.exact &= counted[i]; }
+        total += pages; at.exact_total &= counted[i];
+    }
+    const auto& parts = chapter_pages[chapter_index];
+    std::uint64_t within = 0;
+    // Pages are counted in order, so the counted part of this chapter is already exact.
+    if (chapter.part < parts.size() && !parts[chapter.part].empty() &&
+        (counted[chapter_index] || chapter.part + 1 < parts.size() || parts[chapter.part].back() >= page.start)) {
+        for (std::uint32_t part = 0; part < chapter.part; ++part) within += parts[part].size();
+        const auto& starts = parts[chapter.part];
+        within += static_cast<std::uint64_t>(std::max<std::ptrdiff_t>(1,
+            std::upper_bound(starts.begin(), starts.end(), static_cast<std::uint32_t>(page.start)) - starts.begin()));
+    } else {
+        at.exact = false;
+        std::uint64_t earlier = 0;
+        for (std::size_t i = 0; i < chapter_index; ++i) if (spine[i].linear) earlier += spine[i].bytes;
+        const auto read = estimated_position(page.start).first;
+        within = 1 + estimate(read > earlier ? read - earlier : 0);
+    }
+    at.page = static_cast<std::uint32_t>(before + within);
+    at.total = static_cast<std::uint32_t>(std::max(total, before + within));
+    return at;
+}
+
 void ReaderApp::Impl::reading_header(bool panel) {
     bar_fill(0, 0, 684, 104);  // Fork: Picco bars carry a fine dot screen.
     const auto back_label = panel ? tr("‹ 正文") : tr("‹ 书库");
