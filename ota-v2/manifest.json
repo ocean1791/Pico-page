@@ -1,20 +1,20 @@
 {
   "manifest": 2,
   "board": "read_pico",
-  "version": "0.18.2",
+  "version": "0.18.3",
   "published_at": "2026-12-25",
-  "url": "https://raw.githubusercontent.com/ocean1791/Pico-page/ota/ota-v2/pico-page-0.18.2-read_pico-release.bin",
-  "size": 4999888,
-  "sha256": "2ddf94770c0ce845222682f64057bca389e2903405885b0f4d2e690566c61735",
+  "url": "https://raw.githubusercontent.com/ocean1791/Pico-page/ota/ota-v2/pico-page-0.18.3-read_pico-release.bin",
+  "size": 5022672,
+  "sha256": "db84f2750a6f6d03608dcbe5dd422b5d82b5e13ddb50674507987a8f42e5966c",
   "data_schema": {
     "progress": 2,
     "config": 1
   },
-  "notes": "**ocean1791 0.18.2**\n\n- Notes whose back arrow stands at the end now appear at the page bottom instead of opening the notes page.\n- The reader's top bar and the lock screen show \"9. Chapter name\" instead of \"9: Chapter name\".\n- A chapter number standing alone on a chapter opening is set between two rounded dashes.\n- Every book recounts its pages once after the update.\n",
+  "notes": "**ocean1791 0.18.3**\n\n- The home screen and the library show the title stored inside each book instead of its file name. Titles are read once in the background and remembered.\n- Library search matches both the book title and the file name, with or without accents.\n- The battery icon fills with gray up to the charge left; the outline and number are unchanged.\n",
   "layout": "ota7",
   "notes_i18n": {
-    "zh-Hant": "**ocean1791 0.18.2**\n\n- Notes whose back arrow stands at the end now appear at the page bottom instead of opening the notes page.\n- The reader's top bar and the lock screen show \"9. Chapter name\" instead of \"9: Chapter name\".\n- A chapter number standing alone on a chapter opening is set between two rounded dashes.\n- Every book recounts its pages once after the update.\n",
-    "en": "**ocean1791 0.18.2**\n\n- Notes whose back arrow stands at the end now appear at the page bottom instead of opening the notes page.\n- The reader's top bar and the lock screen show \"9. Chapter name\" instead of \"9: Chapter name\".\n- A chapter number standing alone on a chapter opening is set between two rounded dashes.\n- Every book recounts its pages once after the update.\n",
-    "vi": "**ocean1791 0.18.2**\n\n- Ghi chú * trong những sách đặt mũi tên quay lại ở cuối mỗi ghi chú (như Sét hòn) nay hiện ở chân trang, không còn nhảy sang trang ghi chú riêng.\n- Thanh đầu trang và màn hình khóa hiện \"9. Tên chương\" thay cho \"9: Tên chương\".\n- Số chương đứng riêng ở trang mở đầu chương có thêm hai nét bo tròn: – 10 –.\n- Mỗi sách tự đếm lại số trang một lần sau khi cập nhật.\n"
+    "zh-Hant": "**ocean1791 0.18.3**\n\n- The home screen and the library show the title stored inside each book instead of its file name. Titles are read once in the background and remembered.\n- Library search matches both the book title and the file name, with or without accents.\n- The battery icon fills with gray up to the charge left; the outline and number are unchanged.\n",
+    "en": "**ocean1791 0.18.3**\n\n- The home screen and the library show the title stored inside each book instead of its file name. Titles are read once in the background and remembered.\n- Library search matches both the book title and the file name, with or without accents.\n- The battery icon fills with gray up to the charge left; the outline and number are unchanged.\n",
+    "vi": "**ocean1791 0.18.3**\n\n- Trang chủ và thư viện hiện tên sách có dấu, lấy từ thông tin bên trong sách thay cho tên file. Lần đầu máy đọc tên dần trong lúc nghỉ rồi ghi nhớ.\n- Tìm sách theo cả tên trong sách và tên file, có dấu hay không dấu đều được.\n- Biểu tượng pin tô xám theo % pin còn lại, giữ nguyên khung và số.\n"
   }
 }
