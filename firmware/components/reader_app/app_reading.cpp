@@ -165,6 +165,13 @@ void ReaderApp::Impl::draw_battery_icon(int center_x, int center_y) {
         constexpr int w = 46, h = 24, tip = 3;
         const int x = center_x - (w + tip) / 2, y = center_y - h / 2;
         rounded_rect(x, y, w, h, 7, 2, 15, true);
+        if (battery_percent) {
+            // The charge left, as a gray fill behind the number.
+            constexpr int room = w - 4;
+            const int filled = std::max(2, room * std::clamp(*battery_percent, 0, 100) / 100);
+            rounded_rect(x + 2, y + 2, room, h - 4, 5, 2, kPiccoCharge, true);
+            canvas.fill_rect(x + 2 + filled, y + 2, room - filled, h - 4, 15);
+        }
         rounded_rect(x, y, w, h, 7, 2, 1, false);
         rounded_rect(x + w + 1, center_y - 4, tip, 8, 1, 2, 1, true);
         if (battery_charging && !battery_percent) {

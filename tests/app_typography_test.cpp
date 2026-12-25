@@ -1088,6 +1088,97 @@ static void endnotes_test(const fs::path& root, const fs::path& fixtures) {
     assert(note_symbol(chapter, chapter.links[0]) && !note_symbol(chapter, chapter.links[1]));
 }
 
+// Fork: the home screen and the library name books by the title inside the file, read once in the background.
+static void book_titles_test(const fs::path& root, const fs::path& fixtures, const fs::path& font) {
+    using app_detail::usable_book_title;
+    assert(usable_book_title("Sét Hòn", "Set Hon.epub") == "Sét Hòn");
+    assert(usable_book_title("Se\u0301t Ho\u0300n", "a.epub") == "Sét Hòn");
+    assert(usable_book_title("Set Hon", "Sét Hòn.epub").empty() && usable_book_title("Set Hon", "sethon.epub") == "Set Hon");
+    assert(usable_book_title("a.epub", "a.epub").empty() && usable_book_title(" \n", "a.epub").empty() && usable_book_title("Unknown", "a.epub").empty());
+    const auto index = app_detail::BookTitles{}.with({{"Books/b", 1, 2, "B"}, {"Books/a", 3, 4, ""}, {"Books/ab", 5, 6, "AB"}});
+    const auto more = index->with({{"Books/b", 7, 8, "Bê"}, {"Books/0", 9, 1, "Không"}, {"Books/t\tab", 1, 1, "x"}});
+    assert(index->size() == 3 && index->title("Books/b") == "B" && index->contains("Books/a") && index->title("Books/a").empty());
+    assert(more->size() == 4 && more->title("Books/b") == "Bê" && more->title("Books/ab") == "AB" && more->title("Books/0") == "Không");
+    assert(more->current("Books/b", 7, 8) && !more->current("Books/b", 1, 2) && !more->contains("Books/") && !more->contains("Books/abc"));
+
+    const auto card = [&](const std::string& name, const std::vector<std::pair<std::string, std::string>>& books) {
+        const auto path = root / name;
+        fs::create_directories(path / "Books"); fs::create_directories(path / "Fonts");
+        for (const auto& [file, fixture] : books) fs::copy_file(fixtures / (fixture + ".epub"), path / "Books" / (file + ".epub"));
+        fs::copy_file(font, path / "Fonts/LXGWWenKai-Regular.ttf");
+        write(path / "PicoPage/settings.toml", "schema_version = 1\n[system]\nlanguage = \"vi\"\nui_font = \"serif\"\n[onboarding]\ndone = true\n"
+              "[library]\nflat = true\nview = \"grid\"\nsort = \"name\"\n[reader]\nfont = \"Fonts/LXGWWenKai-Regular.ttf\"\n");
+        return path;
+    };
+    struct Shown { std::vector<std::uint8_t> first, settled; };
+    const auto show = [&](const fs::path& path) {
+        ReaderApp app(path.string(), "titles", true, true); Driver d{app};
+        assert(app.initialize());
+        Shown shown{app.canvas().pixels(), {}};
+        d.present();
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(20);
+        while (app.background_due() || app.pending_frame()) {
+            app.poll_background();
+            if (app.pending_frame()) d.present();
+            assert(std::chrono::steady_clock::now() < deadline);
+            std::this_thread::yield();
+        }
+        shown.settled = app.canvas().pixels();
+        return shown;
+    };
+    const auto saved = [](const fs::path& path) {
+        std::ifstream file(path / "PicoPage/cache/book-titles.v1", std::ios::binary);
+        return std::string(std::istreambuf_iterator<char>(file), {});
+    };
+    const std::string title = "Sét Hòn - Tử Thần";
+    const auto titled = card("Titled", {{"set hon", "titled-accents"}});
+    const auto named = card("Named", {{title, "titled-plain"}});
+    const auto first = show(titled);
+    assert(first.first != first.settled && first.settled == show(named).settled);
+    assert(saved(titled).find("Books/set hon.epub\t") != std::string::npos && saved(titled).find("\t" + title + "\n") != std::string::npos);
+    // The next start draws the title at once and reads no book again.
+    const auto written = fs::last_write_time(titled / "PicoPage/cache/book-titles.v1");
+    const auto second = show(titled);
+    assert(fs::last_write_time(titled / "PicoPage/cache/book-titles.v1") == written && second.first != first.first);
+    assert(show(card("Marks", {{"set hon", "titled-marks"}})).settled == first.settled);
+    // Another book under the same name brings its own title.
+    fs::remove(titled / "Books/set hon.epub");
+    fs::copy_file(fixtures / "titled-other.epub", titled / "Books/set hon.epub");
+    fs::last_write_time(titled / "Books/set hon.epub", fs::file_time_type::clock::now() + std::chrono::hours(1));
+    show(titled);
+    assert(saved(titled).find("\tTam Thể\n") != std::string::npos && saved(titled).find(title) == std::string::npos);
+    // A damaged book keeps its file name and does not stop the others.
+    const auto mixed = card("Mixed", {{"a", "stream-malformed"}, {"b", "titled-accents"}, {"c", "titled-other"}});
+    write(mixed / "Books/0.epub", "not a book");
+    show(mixed);
+    const auto all = saved(mixed);
+    assert(all.find("Books/0.epub\t") != std::string::npos && all.find(title) != std::string::npos && all.find("Tam Thể") != std::string::npos);
+}
+
+// Fork: the battery outline fills with gray as far as the charge goes; the number stays black on top.
+static void battery_fill_test(const fs::path& root, const fs::path& fixtures, const fs::path& font) {
+    fs::create_directories(root / "Books"); fs::create_directories(root / "Fonts");
+    fs::copy_file(fixtures / "valid.epub", root / "Books/a.epub");
+    fs::copy_file(font, root / "Fonts/LXGWWenKai-Regular.ttf");
+    write(root / "PicoPage/settings.toml", "schema_version = 1\n[system]\nlanguage = \"vi\"\nui_font = \"serif\"\n[onboarding]\ndone = true\n"
+          "[library]\nhome = \"dashboard\"\n[reader]\nfont = \"Fonts/LXGWWenKai-Regular.ttf\"\n");
+    int last = -1;
+    for (const int percent : {1, 25, 50, 75, 100}) {
+        ReaderApp app(root.string()); Driver d{app};
+        app.set_battery(percent, false, false);
+        assert(app.initialize()); d.present();
+        int gray = 0, black = 0;
+        for (int x = 600; x < 670; ++x)
+            for (int y = 0; y < 60; ++y) {
+                gray += app.canvas().pixel(x, y) == 11;
+                black += app.canvas().pixel(x, y) == 1;
+            }
+        assert(gray > last && black > 150);
+        last = gray;
+    }
+    assert(last > 400);
+}
+
 static void dotted_label_test() {
     const std::pair<const char*, const char*> cases[] = {
         {"9: NGỌN HẢI ĐĂNG", "9. NGỌN HẢI ĐĂNG"}, {"9 : ngọn hải đăng", "9. ngọn hải đăng"}, {"7: [SETI@home]", "7. [SETI@home]"},
@@ -1269,6 +1360,8 @@ void run_app_typography_suite(const Context& ctx) {
     book_opening_pages_test(ctx.font);
     title_forms_test(ctx.font);
     endnotes_test(card / "Endnotes", fixtures);
+    book_titles_test(card / "BookTitles", fixtures, ctx.font);
+    battery_fill_test(card / "BatteryFill", fixtures, ctx.font);
     dotted_label_test();
     page_number_test(card / "PageNumber", fixtures, ctx.font);
     typography_sheet_controls_test(card / "TypographySheetSync", fixtures, ctx.font, false);

@@ -2691,6 +2691,14 @@ bool EpubDocument::open_impl(const std::string& path, std::string& error, OpenMo
     return true;
 }
 
+bool EpubDocument::read_title(const std::string& path, std::string& title, std::string& error, const std::function<bool()>& stop, ContentFailureKind* failure_kind) {
+    title.clear();
+    EpubDocument book;
+    if (!book.open_impl(path, error, OpenMode::Cover, nullptr, stop, failure_kind)) return false;
+    title = book.metadata().title;
+    return true;
+}
+
 bool EpubDocument::read_cover(const std::string& path, std::vector<std::uint8_t>& bytes, std::string& error, const std::function<bool()>& stop, ContentFailureKind* failure_kind) {
     ContentFailureKind local_failure;
     if (!failure_kind) failure_kind = &local_failure;

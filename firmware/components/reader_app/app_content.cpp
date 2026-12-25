@@ -143,11 +143,20 @@ void ReaderApp::Impl::poll_covers(bool input_pending) {
     if (!library_work_allowed() && (cover_job || pending_covers)) cancel_covers();
     if (cover_job && cover_job->request.warm_covers_only) {
         // Visible covers and rescans come first: stop the background warm-up for them.
-        if (pending_covers || library_listing_dirty) cover_job->cancel();
+        const auto& title_work = cover_job->request.book_title_work;
+        if ((pending_covers && !(title_work && title_work->on_screen)) || library_listing_dirty) cover_job->cancel();
         if (!cover_job->done()) return;
-        if (cover_job->result.failure_kind != ContentFailureKind::Cancelled)
-            for (const auto& source : cover_job->request.covers) covers_warmed.insert(source.path);
-        cover_job.reset();
+        if (cover_job->request.book_title_work) {
+            if (display.busy() || input_pending) return;
+            const auto job = std::move(cover_job);
+            titles_redraw |= adopt_titles(*job);
+            if (titles_redraw && !pending_covers && library_work_allowed() && !library_listing_dirty) { draw_library(false, true); overlay(); }
+        } else {
+            if (cover_job->result.failure_kind != ContentFailureKind::Cancelled)
+                for (const auto& source : cover_job->request.covers) covers_warmed.insert(source.path);
+            note_outdated_titles(*cover_job);
+            cover_job.reset();
+        }
     }
     if (cover_job) {
         if (!cover_job->done()) return;
@@ -155,7 +164,8 @@ void ReaderApp::Impl::poll_covers(bool input_pending) {
         if (library_work_allowed() && job->request.generation == cover_generation &&
             job->result.covers.size() == job->request.covers.size()) {
             if (display.busy() || input_pending) { cover_job = std::move(job); return; }
-            bool changed = false, retry = false;
+            note_outdated_titles(*job);
+            bool changed = titles_redraw, retry = false;
             for (std::size_t i = 0; i < job->request.covers.size(); ++i) {
                 const auto& source = job->request.covers[i];
                 auto& item = job->result.covers[i];
@@ -197,11 +207,14 @@ void ReaderApp::Impl::poll_covers(bool input_pending) {
         }
     }
     if (pending_covers && pending_covers->generation != cover_generation) pending_covers.reset();
+    if (!cover_job && !image_warm_job && !input_pending && !display.busy() && !save_job && !bookmark_job &&
+        !foreground_job && !pending_content && !counting_job && schedule_title_work(true)) return;
     if (!pending_covers && !cover_job && !image_warm_job && !input_pending && !display.busy() && !save_job && !bookmark_job &&
         !foreground_job && !pending_content && !counting_job && std::chrono::steady_clock::now() >= cover_retry_after &&
-        schedule_cover_warmup()) return;
+        (schedule_title_work(false) || schedule_cover_warmup())) return;
     if (input_pending || !pending_covers || display.busy() || save_job || bookmark_job || foreground_job || pending_content || counting_job ||
         std::chrono::steady_clock::now() < cover_retry_after) return;
+    if (picco()) pending_covers->book_titles = book_titles;
     cover_job = std::make_unique<ContentJob>(std::move(*pending_covers)); pending_covers.reset();
     ++cover_attempts;
     if (!cover_job->start()) {
@@ -835,6 +848,64 @@ void ReaderApp::Impl::poll_counting_job() {
     }
 }
 
+void ReaderApp::Impl::note_outdated_titles(const ContentJob& job) {
+    for (std::size_t i = 0; i < std::min(job.request.covers.size(), job.result.covers.size()); ++i)
+        if (job.result.covers[i].title_outdated) {
+            titles_outdated.insert(job.request.covers[i].path);
+            titles_tried.erase(job.request.covers[i].path);
+        }
+}
+
+/** Fork: reads titles still missing, first for the books on screen, then for the rest of the library. */
+bool ReaderApp::Impl::schedule_title_work(bool on_screen) {
+    if (!picco() || !async_content || !library_work_allowed() || library_listing_dirty) return false;
+    if (on_screen && !titles_due()) return false;
+    auto work = std::make_shared<app_detail::BookTitleWork>();
+    titles();
+    work->known = book_titles;
+    work->on_screen = on_screen;
+    constexpr std::size_t batch = 24;
+    const auto add = [&](const std::string& path) {
+        if (work->paths.size() < batch && !titles_tried.count(path) && !txt_name(path) &&
+            (!book_titles->contains(path) || titles_outdated.count(path)) &&
+            std::find(work->paths.begin(), work->paths.end(), path) == work->paths.end()) work->paths.push_back(path);
+    };
+    if (on_screen) for (const auto& path : untitled_drawn) add(path);
+    else
+        for (const auto& entry : library_listing.entries) {
+            if (!entry.directory) add(entry.path);
+            if (work->paths.size() == batch) break;
+        }
+    if (work->paths.empty()) return false;
+    const auto request_storage = std::make_unique<ContentJob::Request>(); auto& request = *request_storage;
+    request.kind = ContentJob::Kind::LibraryCovers;
+    request.root = root;
+    request.generation = cover_generation;
+    request.warm_covers_only = true;
+    request.book_title_work = work;
+    cover_job = std::make_unique<ContentJob>(std::move(request));
+    if (cover_job->start()) return true;
+    titles_tried.insert(work->paths.begin(), work->paths.end());
+    cover_job.reset();
+    return false;
+}
+
+/** True when a title on the current screen changed. */
+bool ReaderApp::Impl::adopt_titles(ContentJob& job) {
+    auto& work = *job.request.book_title_work;
+    if (work.known != book_titles) return false;
+    // A job stopped for reading or a rescan goes on later where it left off; any other stop is not repeated.
+    const auto count = job.result.failure_kind == ContentFailureKind::Cancelled ? work.finished : work.paths.size();
+    for (std::size_t i = 0; i < count; ++i) {
+        titles_tried.insert(work.paths[i]);
+        titles_outdated.erase(work.paths[i]);
+    }
+    if (!work.titles) return false;
+    book_titles = work.titles;
+    return std::any_of(untitled_drawn.begin(), untitled_drawn.end(),
+                       [&](const auto& path) { return !book_titles->title(path).empty(); });
+}
+
 bool ReaderApp::Impl::schedule_cover_warmup() {
     if (!async_content || !library_work_allowed() || library_listing_dirty) return false;
     const auto request_storage = std::make_unique<ContentJob::Request>(); auto& request = *request_storage;
@@ -843,6 +914,7 @@ bool ReaderApp::Impl::schedule_cover_warmup() {
     request.generation = cover_generation;
     request.library_language = settings.language;
     request.warm_covers_only = true;
+    if (picco()) request.book_titles = book_titles;
     constexpr std::size_t batch = 3;
     for (const auto& entry : library_listing.entries) {
         if (entry.directory || txt_name(entry.path) || covers_warmed.count(entry.path)) continue;

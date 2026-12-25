@@ -53,6 +53,7 @@ set(app_sources
     app_transfer.cpp
     app_update.cpp
     app_wifi.cpp
+    book_titles.cpp
     chapter_jump.cpp content_cache.cpp content_job.cpp dictionary_job.cpp page_cache.cpp)
 
 if(ESP_PLATFORM)

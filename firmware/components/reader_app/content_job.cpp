@@ -2779,6 +2779,7 @@ void ContentJob::library_covers() {
         if (!cancelled_.load(std::memory_order_relaxed)) return false;
         result.failure_kind = ContentFailureKind::Cancelled; return true;
     };
+    if (request.book_title_work) { request.book_title_work->run(request.root, stop); return; }
     const auto record_failure = [this](ContentFailureKind failure, std::string error = {}) {
         if (!error.empty()) {
             result.error = std::move(error);
@@ -2810,6 +2811,8 @@ void ContentJob::library_covers() {
             record_failure(ContentFailureKind::IoError, "Cannot stat book for library");
             continue;
         }
+        details.title_outdated = request.book_titles && request.book_titles->contains(source.path) &&
+                                 !request.book_titles->current(source.path, before.st_size, before.st_mtime);
         if (source.status || source.position) {
             read_library_labels(store, request.root, source.path, request.library_language,
                                 source.status, source.position, source.recently_opened, details);

@@ -356,5 +356,7 @@ bool draw_qr(Canvas& canvas, std::string_view text, int x, int y, int size);
 
 /** Invalid UTF-8 sequences become U+FFFD; valid non-BMP characters remain one scalar. */
 std::u32string decode_utf8(std::string_view text);
+/** Fork: joins Vietnamese vowels written as a letter and separate marks. */
+std::u32string compose_vietnamese(std::u32string_view text);
 
 }

@@ -75,7 +75,8 @@ void ReaderApp::Impl::adopt_library_listing(LibraryListing listing, const Reader
         const auto query = fold_search(library_search);
         auto& entries = library_listing.entries;
         entries.erase(std::remove_if(entries.begin(), entries.end(), [&](const Entry& entry) {
-            return fold_search(entry.name).find(query) == std::string::npos;
+            return fold_search(entry.name).find(query) == std::string::npos &&
+                   (!picco() || fold_search(std::string(titles().title(entry.path))).find(query) == std::string::npos);
         }), entries.end());
         library_listing.omitted_entry.reset();
     }
@@ -290,6 +291,8 @@ void ReaderApp::Impl::draw_library(bool decode, bool keep_cover_attempts) {
     auto& font = library_text_font();
     hits.clear();
     canvas.clear();
+    untitled_drawn.clear();
+    titles_redraw = false;
     if (home_dashboard_active()) {
         draw_home(decode);
         return;
@@ -381,7 +384,7 @@ void ReaderApp::Impl::draw_library(bool decode, bool keep_cover_attempts) {
         }
         const int left = cover == Cover::Drawn ? 168 : 48;
         const int width = cover == Cover::Drawn ? 420 : 540;
-        std::string resume_title = has_book() ? document.metadata().title : basename(last_book);
+        std::string resume_title = current_book_label();
         for (const char* suffix : {".epub", ".txt", ".EPUB", ".TXT"})  // Fork: no file extension on the card.
             if (resume_title.size() > std::strlen(suffix) &&
                 resume_title.compare(resume_title.size() - std::strlen(suffix), std::string::npos, suffix) == 0)
@@ -685,12 +688,12 @@ void ReaderApp::Impl::draw_home(bool decode) {
         undecoded = undecoded || cover == Cover::Undecoded;
         if (cover != Cover::Drawn) {
             canvas.fill_rect(cover_x, cover_y, cover_w, cover_h, 14);
-            title_lines(font, has_book() ? document.metadata().title : basename(current), cover_x + 24, cover_y + 40,
+            title_lines(font, current_book_label(), cover_x + 24, cover_y + 40,
                         cover_w - 48, 30, true, 5);
         }
         if (picco()) soften_corners(cover_x, cover_y, cover_w, cover_h, 12, 3); else outline(cover_x, cover_y, cover_w, cover_h, 2);
         hits.push_back({cover_x, cover_y, cover_w, cover_h, Tools});
-        title = has_book() ? document.metadata().title : basename(current);
+        title = current_book_label();
         if (!has_book())
             for (auto& entry : library_listing.entries)
                 if (entry.path == current) { describe(entry); title = entry_title(entry); break; }

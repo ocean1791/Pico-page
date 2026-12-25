@@ -361,6 +361,9 @@ public:
      */
     static bool read_cover(const std::string& path, std::vector<std::uint8_t>& bytes, std::string& error,
                            const std::function<bool()>& stop = {}, ContentFailureKind* failure_kind = nullptr);
+    /** Fork: the declared title only, without hashing the book; the file name when none is declared. */
+    static bool read_title(const std::string& path, std::string& title, std::string& error,
+                           const std::function<bool()>& stop = {}, ContentFailureKind* failure_kind = nullptr);
 private:
     enum class OpenMode { Book, Cover, Resources };
     bool open_impl(const std::string& path, std::string& error, OpenMode mode,

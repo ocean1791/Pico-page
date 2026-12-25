@@ -631,6 +631,11 @@ def generate(directory: Path) -> None:
         '<aside id="fn:J\u00fct1"><p>Khuếch đại vi sóng. <a href="chapter1.xhtml#fnref:J%C3%BCt1">\u21a9</a></p></aside>' +
         '<aside id="fn:plain"><p>Không có đường quay lại.</p></aside></body></html>')
     write_fixture(directory / "stream-endnotes.epub", noted)
+    for name, title in (("titled-accents", "  Sét Hòn -\n Tử Thần "), ("titled-marks", "Se\u0301t Ho\u0300n - Tu\u031b\u0309 Tha\u0302\u0300n"),
+                        ("titled-plain", "Set Hon"), ("titled-other", "Tam Thể")):
+        titled = fixture_entries()
+        titled["EPUB/package.opf"] = titled["EPUB/package.opf"].replace('Pico Page 合成位置样本', title)
+        write_fixture(directory / (name + ".epub"), titled)
     malformed = dict(streaming)
     malformed["EPUB/chapter1.xhtml"] = malformed["EPUB/chapter1.xhtml"].replace("</body></html>", "</broken>")
     write_fixture(directory / "stream-malformed.epub", malformed)

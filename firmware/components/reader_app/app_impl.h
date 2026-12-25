@@ -1492,7 +1492,7 @@ struct ReaderApp::Impl final : DisplayBackend {
         if (!saving_request && (!session.visible_record() || last_recorded == book_path || recent_save_failed)) return;
         if (cover_job && cover_job->request.generation == cover_generation) {
             ++cover_generation;
-            if (cover_job->request.kind == ContentJob::Kind::LibraryCovers) {
+            if (cover_job->request.kind == ContentJob::Kind::LibraryCovers && !cover_job->request.book_title_work) {
                 pending_covers = cover_job->request;
                 pending_covers->generation = cover_generation;
             }
@@ -1602,6 +1602,7 @@ struct ReaderApp::Impl final : DisplayBackend {
     /** Fork: Boox Picco look (serif interface). Classic layout stays for the sans interface and upstream tests. */
     bool picco() const { return ui_serif; }
     /** Fork Picco gray scale (0 black .. 15 white; Gray8 page updates keep 8 even steps). */
+    static constexpr std::uint8_t kPiccoCharge = 11;  // battery level fill (user: gray level 3 of 8)
     static constexpr std::uint8_t kPiccoSelect = 9;   // selected tab, switch, button fill (user: light gray, level 4 of 8, never black)
     static constexpr std::uint8_t kPiccoBar = 15;     // bar paper stays white; bar_fill() adds the dot screen
     /** Fork: reading bars get a fine dot screen instead of a solid gray fill (user request). */
@@ -2382,9 +2383,59 @@ struct ReaderApp::Impl final : DisplayBackend {
         if (days < 30) return trf("{count} 天前", {{"count", std::to_string(days)}});
         return clock_panel::local_date(utc, settings.timezone_offset_minutes);
     }
-    static std::string entry_title(const Entry &entry) {
+    std::string entry_title(const Entry &entry) {
+        if (!entry.directory && picco()) return book_label(entry.path);
         return entry.directory ? entry.name : entry.name.substr(0, entry.name.size() - (txt_name(entry.name) ? 4 : 5));
     }
+    // Fork: lists show the title written inside the book; the file name stands in until it has been read.
+    std::shared_ptr<const app_detail::BookTitles> book_titles;
+    std::set<std::string> titles_tried;       // Read (or given up) since the card was mounted.
+    std::set<std::string> titles_outdated;    // Books replaced by another file of the same name.
+    void note_outdated_titles(const ContentJob& job);
+    std::vector<std::string> untitled_drawn;  // Drawn by file name on this screen because the title is not known yet.
+    const app_detail::BookTitles& titles() {
+        static const app_detail::BookTitles none;
+        if (!book_titles && card_available) book_titles = app_detail::BookTitles::load(store);
+        return book_titles ? *book_titles : none;
+    }
+    void forget_titles() { book_titles.reset(); titles_tried.clear(); titles_outdated.clear(); untitled_drawn.clear(); }
+    std::string book_label(const std::string& path) {
+        auto name = basename(path);
+        const auto dot = name.rfind('.');
+        if (dot != std::string::npos && dot) name.resize(dot);
+        if (!picco() || txt_name(path)) return name;
+        if (async_content && titles_outdated.count(path)) untitled_drawn.push_back(path);
+        if (const auto title = titles().title(path); !title.empty()) {
+            auto& face = library_text_font();
+            const auto scalars = decode_utf8(title);
+            // A title in a script this font lacks would be a row of boxes.
+            const bool drawable = std::all_of(scalars.begin(), scalars.end(), [&](auto scalar) { return face.contains(scalar); });
+            return drawable ? std::string(title) : name;
+        }
+        if (!titles().contains(path)) {
+            if (async_content) untitled_drawn.push_back(path);
+            else if (book_titles) {
+                app_detail::BookTitleWork work{book_titles, {path}, true, {}, 0};
+                work.run(root, {});
+                if (work.titles) { book_titles = work.titles; return book_label(path); }
+            }
+        }
+        return name;
+    }
+    /** The open book, or the last one read. */
+    std::string current_book_label() {
+        const auto& path = has_book() ? book_path : last_book;
+        if (!picco()) return has_book() ? document.metadata().title : basename(path);
+        if (has_book() && titles().title(path).empty()) return document.metadata().title;
+        return book_label(path);
+    }
+    bool schedule_title_work(bool on_screen);
+    bool titles_redraw = false;  // New titles wait for the redraw that brings the covers.
+    bool titles_due() const {
+        return async_content && library_work_allowed() && std::any_of(untitled_drawn.begin(), untitled_drawn.end(),
+            [&](const auto& path) { return !titles_tried.count(path); });
+    }
+    bool adopt_titles(ContentJob& job);
     struct PendingPosition {
         std::string name, bytes, book_id;
         Anchor anchor;

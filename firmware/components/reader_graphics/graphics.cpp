@@ -1549,6 +1549,16 @@ void draw_number_dashes(Canvas& canvas, const Page::NumberDashes& number, std::u
 }
 }
 
+std::u32string compose_vietnamese(std::u32string_view text) {
+    std::u32string joined;
+    for (std::size_t i = 0; i < text.size();) {
+        const auto glyph = compose_vietnamese_vowel(text.substr(i));
+        joined += glyph.scalar;
+        i += glyph.source_scalars;
+    }
+    return joined;
+}
+
 bool render_page(Canvas& canvas, Font& font, const Page& page, std::uint8_t gray, const std::function<bool()>& stop,
                  const AuthorFonts* fonts) {
 #ifdef CONFIG_PICO_PAGE_LEGACY_PERF_LOG

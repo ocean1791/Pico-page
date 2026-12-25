@@ -455,6 +455,7 @@ bool ReaderApp::prepare_usb_transfer(std::string* problem) {
     impl_->library_listing_dirty = false;
     impl_->clear_page_history();
     impl_->covers.clear();
+    impl_->forget_titles();
     impl_->retire_statistics_mount();
     impl_->card_available = false;
     impl_->usb_prepared = true;
@@ -1047,7 +1048,7 @@ bool ReaderApp::background_due() const {
             !impl_->session.needs_save() && !impl_->sleep_destination_captured && impl_->statistics_commit_paused_ok() &&
             impl_->statistics_milliseconds() >= impl_->statistics_commit_after_ms &&
             impl_->view != View::PowerMenu && impl_->view != View::PowerOff && impl_->view != View::Sleeping) ||
-           (impl_->library_listing_dirty && impl_->library_work_allowed()) ||
+           (impl_->library_listing_dirty && impl_->library_work_allowed()) || impl_->titles_due() ||
            !!impl_->cover_job || !!impl_->image_warm_job || impl_->pending_covers.has_value() || !!impl_->counting_job ||
            impl_->chapter_cache_due() || impl_->custom_prepare_due() || impl_->prefetch_due() ||
            impl_->chapter_prefetch_due() || impl_->counting_due();

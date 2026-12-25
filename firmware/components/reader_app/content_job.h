@@ -9,6 +9,7 @@
 #include "content_cache.h"
 #include "statistics_work.h"
 #include "library_listing.h"
+#include "book_titles.h"
 #include "pico_page/graphics.h"
 #include "pico_page/store.h"
 #include "pico_page/sync.h"
@@ -34,6 +35,7 @@ CoverEntry cover_entry(const std::string& relative, const struct stat& info, int
 struct LibraryItemDetails {
     std::string status, position;
     std::optional<std::vector<std::uint8_t>> cover;
+    bool title_outdated = false;  // Fork: the file changed since its title was read.
 };
 void read_library_labels(const FileStore& store, const std::string& root, const std::string& path,
                          i18n::Language language, bool status, bool position, bool recently_opened,
@@ -207,6 +209,8 @@ public:
         std::vector<CoverSource> covers;
         bool return_cached_library_covers_first = false;
         bool warm_covers_only = false;  // Fork: fill the thumbnail cache on disk; return no pixels.
+        std::shared_ptr<const app_detail::BookTitles> book_titles;     // Fork: checked against the files a cover job looks at.
+        std::shared_ptr<app_detail::BookTitleWork> book_title_work;    // Fork: this library job only reads titles.
         bool warm_image_only = false;   // Fork (C4): decode the next page's images into the disk cache only.
         i18n::Language library_language = i18n::Language::SimplifiedChinese;
         std::string cache_header;
