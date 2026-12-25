@@ -1050,7 +1050,50 @@ static void title_forms_test(const fs::path& font) {
         const auto wanted = item.name ? std::vector<std::size_t>{0, item.name} : std::vector<std::size_t>{0};
         if (starts != wanted) std::cerr << "Title form " << (&item - cases) << " starts lines at " << (starts.size() > 1 ? starts[1] : 0) << "\n";
         assert(starts == wanted);
+        // Only a number that stands alone above the name is flanked by dashes.
+        const bool number = item.name && item.title.find(U"Ch") == std::u32string::npos && item.title.find(U"CH") == std::u32string::npos &&
+                            item.title.find(U"Hồi") == std::u32string::npos;
+        assert((page.number_dashes.px > 0) == number);
+        if (!number) continue;
+        graphics::Canvas canvas, without;
+        auto bare = page;
+        bare.number_dashes = {};
+        assert(graphics::render_page(canvas, body, page) && graphics::render_page(without, body, bare));
+        const auto& dashes = page.number_dashes;
+        int left = 0, right = 0;
+        for (int y = 0; y < canvas.height(); ++y)
+            for (int x = 0; x < canvas.width(); ++x) {
+                if (canvas.pixel(x, y) == without.pixel(x, y)) continue;
+                assert(y > dashes.baseline - dashes.px && y < dashes.baseline && (x < dashes.left || x >= dashes.right));
+                ++(x < dashes.left ? left : right);
+            }
+        assert(left > dashes.px / 2 && right > dashes.px / 2);
     }
+}
+
+// Fork: notes whose back-link stands at the end, and notes on words of the text, belong at the page bottom too.
+static void endnotes_test(const fs::path& root, const fs::path& fixtures) {
+    fs::create_directories(root);
+    FileStore store(root.string());
+    EpubDocument document;
+    std::string error;
+    assert(document.open((fixtures / "stream-endnotes.epub").string(), error));
+    Chapter chapter;
+    assert(load_content(store, document, 0, chapter, error, ChapterLoad::Reading, 0, {}));
+    bool stable = false;
+    prepare_embedded_fonts(store, document, chapter, stable, {});
+    const auto& marks = chapter_notes(chapter, true);
+    const std::vector<std::u32string> expected{U"* Một vùng hoang mạc.", U"maser: Khuếch đại vi sóng."};
+    assert(chapter.links.size() == 4 && marks.texts == expected && marks.bodies.empty());
+    assert(note_symbol(chapter, chapter.links[0]) && !note_symbol(chapter, chapter.links[1]));
+}
+
+static void dotted_label_test() {
+    const std::pair<const char*, const char*> cases[] = {
+        {"9: NGỌN HẢI ĐĂNG", "9. NGỌN HẢI ĐĂNG"}, {"9 : ngọn hải đăng", "9. ngọn hải đăng"}, {"7: [SETI@home]", "7. [SETI@home]"},
+        {"Chương 9: Gió", "Chương 9. Gió"}, {"9. Gió", "9. Gió"}, {"3 - Gió", "3 - Gió"}, {"10:30", "10:30"}, {"Phần 1", "Phần 1"},
+        {"MỞ ĐẦU", "MỞ ĐẦU"}, {"Sét: hòn", "Sét: hòn"}, {"", ""}};
+    for (const auto& [title, wanted] : cases) assert(dotted_label(title) == wanted);
 }
 
 // Fork: a chapter that cannot be read must not take the page numbers of the whole book away, the number keeps clear of
@@ -1225,6 +1268,8 @@ void run_app_typography_suite(const Context& ctx) {
     chapter_label_pages_test(ctx.font);
     book_opening_pages_test(ctx.font);
     title_forms_test(ctx.font);
+    endnotes_test(card / "Endnotes", fixtures);
+    dotted_label_test();
     page_number_test(card / "PageNumber", fixtures, ctx.font);
     typography_sheet_controls_test(card / "TypographySheetSync", fixtures, ctx.font, false);
     typography_sheet_controls_test(card / "TypographySheetAsync", fixtures, ctx.font, true);

@@ -620,6 +620,17 @@ def generate(directory: Path) -> None:
         '<item id="nav"', '<item id="three" href="chapter3.xhtml" media-type="application/xhtml+xml"/>\n<item id="nav"').replace(
         '<itemref idref="two"/>', '<itemref idref="two"/><itemref idref="three"/>')
     write_fixture(directory / "stream-unreadable-chapter.epub", unreadable)
+    # Fork: endnotes in a file of their own, each closed by its back-link; one is reached from a word, one lacks a back-link.
+    noted = dict(unreadable)
+    noted["EPUB/chapter1.xhtml"] = ('<html xmlns="http://www.w3.org/1999/xhtml"><body><p>Trên sa mạc Gobi' +
+        '<a href="chapter3.xhtml#fn:Gobi1" id="fnref:Gobi1">*</a> có một <a href="chapter3.xhtml#fn:J%C3%BCt1" id="fnref:J\u00fct1">maser</a>, ' +
+        'rồi <a href="chapter3.xhtml#fn:plain">một câu</a> và <a href="chapter2.xhtml#top">một chương</a>.</p></body></html>')
+    noted["EPUB/chapter2.xhtml"] = '<html xmlns="http://www.w3.org/1999/xhtml"><body><p id="top">Chương sau.</p></body></html>'
+    noted["EPUB/chapter3.xhtml"] = ('<html xmlns="http://www.w3.org/1999/xhtml"><body>' +
+        '<aside id="fn:Gobi1"><p>Một vùng hoang mạc. <a href="chapter1.xhtml#fnref:Gobi1">\u21a9</a></p></aside>' +
+        '<aside id="fn:J\u00fct1"><p>Khuếch đại vi sóng. <a href="chapter1.xhtml#fnref:J%C3%BCt1">\u21a9</a></p></aside>' +
+        '<aside id="fn:plain"><p>Không có đường quay lại.</p></aside></body></html>')
+    write_fixture(directory / "stream-endnotes.epub", noted)
     malformed = dict(streaming)
     malformed["EPUB/chapter1.xhtml"] = malformed["EPUB/chapter1.xhtml"].replace("</body></html>", "</broken>")
     write_fixture(directory / "stream-malformed.epub", malformed)

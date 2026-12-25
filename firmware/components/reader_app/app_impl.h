@@ -2662,9 +2662,9 @@ struct ReaderApp::Impl final : DisplayBackend {
                       spec.indent_chars, spec.paragraph_gap, spec.bleed_to_screen_top, spec.txt_reflow, spine.size());
         pages_name = page_index_cache_name();
         // Fork v10: book-style chapter openings and flush paragraphs. v11: chapter labels stay with their title.
-        // v12: centred scene breaks. v13: chapter numbers split from names in more forms.
+        // v12: centred scene breaks. v13: chapter numbers split from names in more forms. v14: notes that end in a back-link, notes on words.
         const auto revision = spec.original_epub ? ":original-pagination-v11\n" :
-            txt_name(book_path) ? ":txt-pagination-v8\n" : ":pagination-v13\n";
+            txt_name(book_path) ? ":txt-pagination-v8\n" : ":pagination-v14\n";
         pages_header = std::string(kPageIndexSignature) + revision_for(book_path, document.metadata()) + revision + book_path + "\n" + font_file + "\n" + geometry +
             document.metadata().book_id + "\n" + font_identity + "\n";
         if (spec.justify) pages_header += "justify\n";

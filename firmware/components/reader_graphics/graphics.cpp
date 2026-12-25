@@ -1,6 +1,7 @@
 #include "pico_page/graphics.h"
 
 #include <algorithm>
+#include <cmath>
 #include <array>
 #include <cerrno>
 #include <cstdlib>
@@ -1530,6 +1531,24 @@ std::vector<SelectionBox> selection_boxes(const Page& page, std::size_t begin, s
     return boxes;
 }
 
+namespace {
+/** Fork: longer and heavier than a typed hyphen, round at both ends, centred on the height of the digits. */
+void draw_number_dashes(Canvas& canvas, const Page::NumberDashes& number, std::uint8_t gray) {
+    const float radius = std::max(1.25F, number.px * .055F), length = number.px * .6F, gap = number.px * .42F;
+    const float middle = number.baseline - number.px * .32F;
+    for (const float left : {number.left - gap - length, number.right + gap}) {
+        const float from = left + radius, to = left + length - radius;
+        for (int y = static_cast<int>(middle - radius) - 1; y <= static_cast<int>(middle + radius) + 1; ++y)
+            for (int x = static_cast<int>(left) - 1; x <= static_cast<int>(left + length) + 1; ++x) {
+                if (x < 0 || y < 0 || x >= canvas.width() || y >= canvas.height()) continue;
+                const float px = x + .5F, dx = px - std::clamp(px, from, to), dy = y + .5F - middle;
+                const float cover = std::clamp(radius + .5F - std::sqrt(dx * dx + dy * dy), 0.F, 1.F);
+                if (cover > 0) canvas.pixel(x, y, static_cast<std::uint8_t>(15 + cover * (static_cast<float>(gray) - 15) + .5F));
+            }
+    }
+}
+}
+
 bool render_page(Canvas& canvas, Font& font, const Page& page, std::uint8_t gray, const std::function<bool()>& stop,
                  const AuthorFonts* fonts) {
 #ifdef CONFIG_PICO_PAGE_LEGACY_PERF_LOG
@@ -1537,6 +1556,7 @@ bool render_page(Canvas& canvas, Font& font, const Page& page, std::uint8_t gray
 #endif
     const AuthorFontIo input{fonts};
     if (!page.error.empty() || !font.set_pixel_size(page.font_px)) return false;
+    if (page.number_dashes.px) draw_number_dashes(canvas, page.number_dashes, gray);
     for (const auto& glyph : page.glyphs) {
         if (stop && stop()) {
 #ifdef CONFIG_PICO_PAGE_LEGACY_PERF_LOG

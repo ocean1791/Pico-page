@@ -665,7 +665,7 @@ bool ReaderApp::Impl::render_body(std::size_t start) {
                 }
             if (right > left) {
                 // Fork (B3): footnote marks need no underline; other links get one just below the text.
-                const bool note_mark = chapter.notes.enabled &&
+                const bool note_mark = chapter.notes.enabled && note_symbol(chapter, link) &&
                     std::find(chapter.notes.refs.begin(), chapter.notes.refs.end(), static_cast<std::uint32_t>(i)) != chapter.notes.refs.end();
                 const int underline = std::min(line.bottom - 1, line.baseline + std::max(3, page.font_px / 8));
                 if (!note_mark) canvas.line(left, underline, right, underline, 3);

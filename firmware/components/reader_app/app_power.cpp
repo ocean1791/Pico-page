@@ -145,7 +145,7 @@ void ReaderApp::Impl::draw_sleep(const std::string &sync_state) {
         canvas.line(72, 594, 612, 594, 1, 2);
         cover_title(show_book ? document.metadata().title : kProductName, 72, 626, 540, 140, 32);
         if (show_book) {
-            const auto chapter = chapter_label();
+            const auto chapter = dotted_label(chapter_label());
             const auto suffix = " · " + position;
             const int chapter_width = std::max(0, 540 - text_width(suffix, 22));
             text(body, chapter, 72, 806, 22, chapter_width, 3);
@@ -205,7 +205,7 @@ void ReaderApp::Impl::draw_sleep(const std::string &sync_state) {
             const auto &toc = document.toc();
             if ((!txt_name(book_path) || !document.metadata().txt_headings.empty()) &&
                 chapter_entry < toc.size() && !toc[chapter_entry].label.empty())
-                text(body, toc[chapter_entry].label, 364, top + 24, 22, 284, 15);
+                text(body, dotted_label(toc[chapter_entry].label), 364, top + 24, 22, 284, 15);
             text(pages_complete ? position : trf("已读 {percent}", {{"percent", position}}),
                  364, top + 72, 22, 284, 15);
             if (sync_state == tr("已同步")) text(tr("已同步到云端"), 364, top_for_middle(ui, 22, top + 126), 22, 284, 15);

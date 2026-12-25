@@ -70,6 +70,10 @@ std::size_t restore_readable_offset(const Chapter& source, std::size_t start);
 void prepare_page_notes(EpubDocument& document, const Chapter& chapter, const std::function<bool()>& stop = {});
 /** Fork (B3): the chapter's footnote references, cached on the chapter. */
 const ChapterNoteMarks& chapter_notes(const Chapter& source, bool enabled);
+/** Fork: true when a link shows a note mark (*, [1]) rather than words of the text. */
+bool note_symbol(const Chapter& source, const DocumentLink& link);
+/** Fork: "9: Tên" and "Chương 9 : Tên" as "9. Tên" and "Chương 9. Tên"; any other title is returned as it is. */
+std::string dotted_label(const std::string& title);
 const DocumentImage* image_at(const Chapter& source, std::size_t start);
 graphics::Page plan_content(graphics::Font& font, const Chapter& source, std::size_t start,
                             const graphics::LayoutSpec& spec, bool collect,

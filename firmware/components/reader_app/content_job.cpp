@@ -69,8 +69,9 @@ std::size_t visible_offset(const Chapter& source, std::size_t start, bool author
 }
 
 // ---- Fork (B3): footnotes at the page bottom ----
-// Note references are short links (*, [*], (1), 12) whose target paragraph holds the note. Notes in
-// the same chapter leave the text flow; notes in another file (notes.xhtml) are read once per book.
+// Note references are short links (*, [*], (1), 12) whose target paragraph holds the note, or linked words whose
+// target is named and back-linked like a note. Notes in the same chapter leave the text flow; notes in another
+// file (notes.xhtml) are read once per book.
 constexpr std::size_t kNoteStoreBytes = 384 * 1024;
 constexpr std::size_t kNoteTextLimit = 2400;
 struct NoteStore {
@@ -110,7 +111,32 @@ std::u32string note_marker(const Chapter& source, const DocumentLink& link) {
     }
     return marker;
 }
-/** Text of the paragraph that a fragment starts, without a leading back-link. Empty when it is no note. */
+/** The linked words of the text itself ("maser") when the target is named as a note ("fn:Maser1", "note12", "_ftn3"). */
+std::u32string note_words(const Chapter& source, const DocumentLink& link) {
+    constexpr std::uint32_t longest = 48;
+    if (link.external || link.end <= link.begin || link.end > source.text.size() || link.end - link.begin > longest) return {};
+    std::string_view id = link.fragment;
+    while (!id.empty() && id.front() == '_') id.remove_prefix(1);
+    const bool named = id.substr(0, 2) == "fn" || id.substr(0, 3) == "ftn" || id.substr(0, 4) == "note" ||
+        id.substr(0, 8) == "footnote" || id.substr(0, 7) == "endnote";
+    if (!named || id.substr(0, 5) == "fnref" || id.substr(0, 6) == "ftnref" || id.substr(0, 7) == "noteref") return {};
+    std::u32string words;
+    for (auto i = link.begin; i < link.end; ++i) {
+        const auto c = source.text[i];
+        if (!blank(c)) words += c;
+        else if (!words.empty() && words.back() != U' ') words += U' ';
+    }
+    while (!words.empty() && words.back() == U' ') words.pop_back();
+    return words;
+}
+/** A back-link that closes a note: an arrow or another sign, or any short link to a "...ref..." target. */
+bool closing_back_link(const Chapter& source, const DocumentLink& link) {
+    if (link.external || link.fragment.empty() || link.end <= link.begin || link.end > source.text.size() || link.end - link.begin > 16) return false;
+    if (link.fragment.find("ref") != std::string::npos) return true;
+    return std::none_of(source.text.begin() + link.begin, source.text.begin() + link.end, [](char32_t c) {
+        return (c >= U'0' && c <= U'9') || (c >= U'A' && c <= U'Z') || (c >= U'a' && c <= U'z') || (c >= 0xc0 && c < 0x2000) || c >= 0x3040; });
+}
+/** Text of the paragraph that a fragment starts, without the back-link before or after it. Empty when it is no note. */
 std::u32string note_body(const Chapter& source, std::uint32_t offset, std::uint32_t& block_begin,
                          std::uint32_t& block_end, bool& back_link) {
     back_link = false;
@@ -128,8 +154,16 @@ std::u32string note_body(const Chapter& source, std::uint32_t offset, std::uint3
         back_link = true;
         begin = link->end;
     }
+    auto text_end = block_end;
+    while (text_end > begin && blank(source.text[text_end - 1])) --text_end;
+    const auto after = std::lower_bound(link, source.links.end(), text_end,
+        [](const DocumentLink& item, std::uint32_t at) { return item.begin < at; });
+    if (after != source.links.begin()) {
+        const auto& last = *std::prev(after);
+        if (last.begin > begin && last.end >= text_end && closing_back_link(source, last)) { back_link = true; text_end = last.begin; }
+    }
     std::u32string text;
-    for (auto i = begin; i < block_end && text.size() < kNoteTextLimit; ++i) {
+    for (auto i = begin; i < text_end && text.size() < kNoteTextLimit; ++i) {
         const auto c = source.text[i];
         if (c == 0xfffc) continue;
         if (blank(c)) { if (!text.empty() && text.back() != U' ') text += U' '; }
@@ -145,6 +179,12 @@ std::u32string compose_note(const std::u32string& marker, std::u32string body) {
     body.erase(0, lead);
     if (body.empty()) return {};
     return marker + U' ' + body;
+}
+char32_t base_latin(char32_t c);
+std::u32string compose_word_note(const std::u32string& words, const std::u32string& body) {
+    const bool repeated = body.size() >= words.size() && std::equal(words.begin(), words.end(), body.begin(),
+        [](char32_t a, char32_t b) { return a == b || base_latin(a) == base_latin(b); });
+    return repeated ? body : words + U": " + body;
 }
 void index_note_resource(NoteStore& store, EpubDocument& document, const std::string& resource,
                          const std::function<bool()>& stop) {
@@ -207,7 +247,7 @@ void prepare_page_notes(EpubDocument& document, const Chapter& chapter, const st
     prepare_chapter_breaks(document, chapter);
     std::vector<std::string> wanted;
     for (const auto& link : chapter.links)
-        if (link.resource != chapter.resource && !note_marker(chapter, link).empty() &&
+        if (link.resource != chapter.resource && (!note_marker(chapter, link).empty() || !note_words(chapter, link).empty()) &&
             std::find(wanted.begin(), wanted.end(), link.resource) == wanted.end()) wanted.push_back(link.resource);
     auto& store = note_store();
     const std::lock_guard<std::mutex> lock(store.mutex);
@@ -244,7 +284,8 @@ const ChapterNoteMarks& chapter_notes(const Chapter& source, bool enabled) {
     for (std::uint32_t i = 0; i < source.links.size(); ++i) {
         const auto& link = source.links[i];
         const auto marker = note_marker(source, link);
-        if (marker.empty()) continue;
+        const auto words = marker.empty() ? note_words(source, link) : std::u32string{};
+        if (marker.empty() && words.empty()) continue;
         std::u32string body;
         if (link.resource == source.resource) {
             if (fragments.empty()) {
@@ -256,7 +297,7 @@ const ChapterNoteMarks& chapter_notes(const Chapter& source, bool enabled) {
             std::uint32_t begin = 0, end = 0;
             bool back_link = false;
             body = note_body(source, target->second, begin, end, back_link);
-            if (body.empty() || (begin <= link.begin && link.begin < end)) continue;
+            if (body.empty() || (begin <= link.begin && link.begin < end) || (marker.empty() && !back_link)) continue;
             marks.bodies.emplace_back(begin, end);
         } else {
             auto& store = note_store();
@@ -265,7 +306,7 @@ const ChapterNoteMarks& chapter_notes(const Chapter& source, bool enabled) {
             if (found == store.texts.end()) continue;
             body = graphics::decode_utf8(found->second);
         }
-        auto text = compose_note(marker, std::move(body));
+        auto text = marker.empty() ? compose_word_note(words, body) : compose_note(marker, std::move(body));
         if (text.empty()) continue;
         refs.push_back(i);
         texts.push_back(std::move(text));
@@ -953,6 +994,9 @@ graphics::Page plan_page_rows(graphics::Font& font, const Chapter& source, std::
             if (page.end == page.start) page.error = "A text line does not fit the page";
             break;
         }
+        if (light == Light::Label && parsed.bare && section.lines.size() == 1 && !section.glyphs.empty())
+            page.number_dashes = {section.glyphs.front().x, section.glyphs.back().x + section.glyphs.back().advance,
+                                  section.glyphs.front().baseline, part.font_px};
         const bool complete = section.end == section_end;
         // Fork: more air below the whole title group than between its lines.
         const bool group_end = centered && !scene && !label && !followed;
@@ -988,6 +1032,22 @@ graphics::Page plan_page_rows(graphics::Font& font, const Chapter& source, std::
 }
 }
 
+std::string dotted_label(const std::string& title) {
+    const auto text = graphics::decode_utf8(title);
+    TextBlock block;
+    block.begin = 0; block.end = static_cast<std::uint32_t>(text.size());
+    const auto label = chapter_label(text, block, true);
+    if (!label.title) return title;
+    const auto colon = std::find_if(text.begin() + static_cast<std::ptrdiff_t>(label.end), text.begin() + static_cast<std::ptrdiff_t>(label.title),
+        [](char32_t c) { return c == U':' || c == 0xff1a; });
+    if (colon == text.begin() + static_cast<std::ptrdiff_t>(label.title)) return title;
+    std::string dotted;
+    for (std::size_t i = 0; i < label.end; ++i) append_utf8(dotted, text[i]);
+    dotted += ". ";
+    for (std::size_t i = label.title; i < text.size(); ++i) append_utf8(dotted, text[i]);
+    return dotted;
+}
+bool note_symbol(const Chapter& source, const DocumentLink& link) { return !note_marker(source, link).empty(); }
 namespace {
 bool images_between(const Chapter& source, std::size_t begin, std::size_t end) {
     for (const auto& image : source.images)

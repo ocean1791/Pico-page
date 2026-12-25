@@ -184,7 +184,7 @@ void ReaderApp::Impl::reading_header(bool panel) {
     constexpr int device_column_width = 96;
     constexpr int top_row_center = 33, bottom_row_center = 76;
     const int right = tools_open ? bookmark_cell_left - device_column_width : 660;
-    text(body, chapter_label(), chapter_left, top_for_middle(body, 30, top_row_center, true),
+    text(body, dotted_label(chapter_label()), chapter_left, top_for_middle(body, 30, top_row_center, true),
          30, right - chapter_left, 1, true);
     const auto progress = tools_open ? trf("已读 {percent}", {{"percent", book_percent()}}) : " · " + book_percent();
     const int progress_width = text_width(progress, 22);
