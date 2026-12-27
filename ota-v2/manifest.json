@@ -1,20 +1,20 @@
 {
   "manifest": 2,
   "board": "read_pico",
-  "version": "0.18.3",
-  "published_at": "2026-12-25",
-  "url": "https://raw.githubusercontent.com/ocean1791/Pico-page/ota/ota-v2/pico-page-0.18.3-read_pico-release.bin",
-  "size": 5022672,
-  "sha256": "db84f2750a6f6d03608dcbe5dd422b5d82b5e13ddb50674507987a8f42e5966c",
+  "version": "0.18.4",
+  "published_at": "2026-12-27",
+  "url": "https://raw.githubusercontent.com/ocean1791/Pico-page/ota/ota-v2/pico-page-0.18.4-read_pico-release.bin",
+  "size": 5030384,
+  "sha256": "514b1810f62b68b2f37d79e0e226411d1bca04644989544fd16eebd1ce06a98d",
   "data_schema": {
     "progress": 2,
     "config": 1
   },
-  "notes": "**ocean1791 0.18.3**\n\n- The home screen and the library show the title stored inside each book instead of its file name. Titles are read once in the background and remembered.\n- Library search matches both the book title and the file name, with or without accents.\n- The battery icon fills with gray up to the charge left; the outline and number are unchanged.\n",
+  "notes": "**ocean1791 0.18.4**\n\n- The * after a word with a footnote is gone; the word is set in bold instead. Tap the bold word to open its note. When the whole term cannot be worked out, the one word before the * is bold.\n- Reading bars: the dot screen stays inside the edge line and runs right up to the letters.\n- Adjustment sheet: tap the page above it to close it; the Close label is gone and Reset takes the right edge. Closing before applying drops the changes.\n- Round buttons, switches and rows are drawn smoother and share one margin.\n- Page numbers are counted once more for each book.\n",
   "layout": "ota7",
   "notes_i18n": {
-    "zh-Hant": "**ocean1791 0.18.3**\n\n- The home screen and the library show the title stored inside each book instead of its file name. Titles are read once in the background and remembered.\n- Library search matches both the book title and the file name, with or without accents.\n- The battery icon fills with gray up to the charge left; the outline and number are unchanged.\n",
-    "en": "**ocean1791 0.18.3**\n\n- The home screen and the library show the title stored inside each book instead of its file name. Titles are read once in the background and remembered.\n- Library search matches both the book title and the file name, with or without accents.\n- The battery icon fills with gray up to the charge left; the outline and number are unchanged.\n",
-    "vi": "**ocean1791 0.18.3**\n\n- Trang chủ và thư viện hiện tên sách có dấu, lấy từ thông tin bên trong sách thay cho tên file. Lần đầu máy đọc tên dần trong lúc nghỉ rồi ghi nhớ.\n- Tìm sách theo cả tên trong sách và tên file, có dấu hay không dấu đều được.\n- Biểu tượng pin tô xám theo % pin còn lại, giữ nguyên khung và số.\n"
+    "zh-Hant": "**ocean1791 0.18.4**\n\n- The * after a word with a footnote is gone; the word is set in bold instead. Tap the bold word to open its note. When the whole term cannot be worked out, the one word before the * is bold.\n- Reading bars: the dot screen stays inside the edge line and runs right up to the letters.\n- Adjustment sheet: tap the page above it to close it; the Close label is gone and Reset takes the right edge. Closing before applying drops the changes.\n- Round buttons, switches and rows are drawn smoother and share one margin.\n- Page numbers are counted once more for each book.\n",
+    "en": "**ocean1791 0.18.4**\n\n- The * after a word with a footnote is gone; the word is set in bold instead. Tap the bold word to open its note. When the whole term cannot be worked out, the one word before the * is bold.\n- Reading bars: the dot screen stays inside the edge line and runs right up to the letters.\n- Adjustment sheet: tap the page above it to close it; the Close label is gone and Reset takes the right edge. Closing before applying drops the changes.\n- Round buttons, switches and rows are drawn smoother and share one margin.\n- Page numbers are counted once more for each book.\n",
+    "vi": "**ocean1791 0.18.4**\n\n- Bỏ dấu * sau từ có ghi chú; từ đó được tô đậm. Chạm vào từ in đậm để mở ghi chú. Không xác định được cả cụm thì tô đậm một từ đứng trước dấu *.\n- Thanh công cụ khi đọc: nền chấm nằm gọn trong đường kẻ và liền mạch quanh chữ.\n- Bảng tùy chỉnh: chạm vào trang sách phía trên để đóng, bỏ nút \"Đóng\"; \"Đặt lại\" nằm ở góc phải. Đóng bảng khi chưa áp dụng sẽ bỏ các thay đổi.\n- Nút tròn, công tắc và các hàng được vẽ lại mịn hơn, thẳng lề.\n- Sách được đếm lại số trang một lần.\n"
   }
 }
