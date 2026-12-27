@@ -660,20 +660,23 @@ bool ReaderApp::Impl::render_body(std::size_t start) {
     links.clear();
     for (std::size_t i = 0; i < chapter.links.size(); ++i) {
         const auto &link = chapter.links[i];
-        if (link.end <= page.start || link.begin >= page.end)
+        // Fork (B3): a footnote answers to the bold words it belongs to, which need no underline.
+        const auto& notes = chapter.notes;
+        const auto ref = std::lower_bound(notes.refs.begin(), notes.refs.end(), static_cast<std::uint32_t>(i));
+        const bool note_mark = notes.enabled && ref != notes.refs.end() && *ref == i;
+        const auto [target_begin, target_end] = note_mark ? notes.terms[static_cast<std::size_t>(ref - notes.refs.begin())] : std::make_pair(link.begin, link.end);
+        if (target_end <= page.start || target_begin >= page.end)
             continue;
         for (const auto &line : page.lines) {
             int left = 684, right = 0;
             for (const auto &glyph : page.glyphs)
-                if (glyph.baseline == line.baseline && glyph.index < link.end &&
-                    link.begin < glyph.index + glyph.source_scalars) {
+                if (glyph.baseline == line.baseline && glyph.index < target_end &&
+                    target_begin < glyph.index + glyph.source_scalars) {
                     left = std::min(left, glyph.x);
                     right = std::max(right, glyph.x + glyph.advance);
                 }
             if (right > left) {
-                // Fork (B3): footnote marks need no underline; other links get one just below the text.
-                const bool note_mark = chapter.notes.enabled && note_symbol(chapter, link) &&
-                    std::find(chapter.notes.refs.begin(), chapter.notes.refs.end(), static_cast<std::uint32_t>(i)) != chapter.notes.refs.end();
+                // Other links get an underline just below the text.
                 const int underline = std::min(line.bottom - 1, line.baseline + std::max(3, page.font_px / 8));
                 if (!note_mark) canvas.line(left, underline, right, underline, 3);
                 links.push_back({left, line.top, right - left, line.bottom - line.top + 2,

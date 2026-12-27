@@ -1072,7 +1072,7 @@ static void title_forms_test(const fs::path& font) {
 }
 
 // Fork: notes whose back-link stands at the end, and notes on words of the text, belong at the page bottom too.
-static void endnotes_test(const fs::path& root, const fs::path& fixtures) {
+static void endnotes_test(const fs::path& root, const fs::path& fixtures, const fs::path& font) {
     fs::create_directories(root);
     FileStore store(root.string());
     EpubDocument document;
@@ -1083,9 +1083,72 @@ static void endnotes_test(const fs::path& root, const fs::path& fixtures) {
     bool stable = false;
     prepare_embedded_fonts(store, document, chapter, stable, {});
     const auto& marks = chapter_notes(chapter, true);
-    const std::vector<std::u32string> expected{U"* Một vùng hoang mạc.", U"maser: Khuếch đại vi sóng."};
+    const std::vector<std::u32string> expected{U"Gobi: Một vùng hoang mạc.", U"maser: Khuếch đại vi sóng."};
     assert(chapter.links.size() == 4 && marks.texts == expected && marks.bodies.empty());
-    assert(note_symbol(chapter, chapter.links[0]) && !note_symbol(chapter, chapter.links[1]));
+    // The sign gives way to its word in bold; a word that links to its note is bold as well.
+    const auto word = [&](const std::u32string& text) {
+        const auto at = static_cast<std::uint32_t>(chapter.text.find(text));
+        return std::make_pair(at, at + static_cast<std::uint32_t>(text.size()));
+    };
+    const std::vector<std::pair<std::uint32_t, std::uint32_t>> terms{word(U"Gobi"), word(U"maser")}, sign{word(U"*")};
+    assert(marks.terms == terms && marks.bold == terms && marks.hidden == sign);
+    graphics::Font body;
+    assert(body.open(font.string()));
+    graphics::LayoutSpec spec;
+    spec.font_px = 25; spec.line_height = 40; spec.page_notes = true;
+    const auto page = plan_content(body, chapter, 0, spec, true);
+    assert(page.error.empty() && page.notes.size() == 2);
+    std::size_t bold = 0;
+    for (const auto& glyph : page.glyphs) {
+        assert(glyph.scalar != U'*');
+        const bool term = std::any_of(terms.begin(), terms.end(), [&](const auto& range) { return glyph.index >= range.first && glyph.index < range.second; });
+        assert(glyph.bold == term);
+        bold += term;
+    }
+    assert(bold == 9);
+    // With the notes at the page foot switched off, the text stays as the book has it.
+    spec.page_notes = false;
+    const auto plain = plan_content(body, chapter, 0, spec, true);
+    assert(std::none_of(plain.glyphs.begin(), plain.glyphs.end(), [](const auto& glyph) { return glyph.bold; }));
+    assert(std::any_of(plain.glyphs.begin(), plain.glyphs.end(), [](const auto& glyph) { return glyph.scalar == U'*'; }));
+
+    // A bookmark quotes the page the way it is shown.
+    fs::create_directories(root / "Books"); fs::create_directories(root / "Fonts");
+    fs::copy_file(fixtures / "stream-endnotes.epub", root / "Books/a.epub");
+    fs::copy_file(font, root / "Fonts/LXGWWenKai-Regular.ttf");
+    write(root / "PicoPage/settings.toml", "schema_version = 1\n[system]\nlanguage = \"vi\"\nui_font = \"serif\"\n[onboarding]\ndone = true\n"
+          "[reader]\nfont = \"Fonts/LXGWWenKai-Regular.ttf\"\npage_notes = true\noriginal_epub = false\n");
+    ReaderApp app(root.string()); Driver d{app};
+    assert(app.initialize()); d.present();
+    opened(app, "Books/a.epub"); d.present();
+    d.tap(342, 500); d.present();
+    d.tap(634, 50); d.present();
+    std::string saved;
+    for (const auto& entry : fs::recursive_directory_iterator(root)) {
+        if (!entry.is_regular_file() || entry.path().extension() == ".ttf" || entry.path().extension() == ".epub") continue;
+        std::ifstream file(entry.path(), std::ios::binary);
+        const std::string text(std::istreambuf_iterator<char>(file), {});
+        if (text.find("sa mạc Gobi có một maser") != std::string::npos) saved = text;
+    }
+    assert(!saved.empty());
+}
+
+// Fork: the words a footnote sign belongs to. One word is taken when the note does not tell (user's choice).
+static void note_term_test() {
+    const auto term = [](std::u32string_view text, std::u32string_view note, bool named) {
+        const auto found = app_detail::note_term(text, 0, text.size(), note);
+        assert(found.end == found.begin || found.in_note == named);
+        return std::u32string(text.substr(found.begin, found.end - found.begin));
+    };
+    assert(term(U"phương trình của thủy động lực học", U"Thủy động lực học, còn được gọi là động từ học chất lỏng.", true) == U"thủy động lực học");
+    assert(term(U"có phương trình Maxwell", U"Phương trình Maxwell bao gồm bốn phương trình.", true) == U"phương trình Maxwell");
+    assert(term(U"ở Trung Quốc, Trương Cư Chính", U"Trương Cư Chính (1525-1582), tự Thúc Đại.", true) == U"Trương Cư Chính");
+    assert(term(U"một bức của Van Gogh", U"Họa sĩ người Hà Lan.", false) == U"Van Gogh");
+    assert(term(U"thầy nói “từ hóa dư”", U"Từ hóa dư là phần còn lại.", true) == U"từ hóa dư");
+    assert(term(U"nghe tiếng thổi huân", U"Nhạc cụ cổ bằng đất nung.", false) == U"huân");
+    assert(term(U"một thứ vũ khí", U"Ý chỉ bom nguyên tử.", false) == U"khí");
+    assert(term(U"trong phòng 301", U"Số phòng giả định.", false) == U"301");
+    assert(term(U"", U"Ghi chú.", false).empty() && term(U"“ ", U"Ghi chú.", false).empty());
 }
 
 // Fork: the home screen and the library name books by the title inside the file, read once in the background.
@@ -1271,6 +1334,31 @@ static void typography_sheet_controls_test(const fs::path& root, const fs::path&
         assert(std::abs(now.line_height - preset.line) < .001 && std::abs(now.paragraph_gap_lines - preset.gap) < .001);
         same_book();
     }
+    // A tap on the page above a sheet closes it, drops what was not applied and does not turn the page.
+    const auto before = store.load_settings(book).settings;
+    const auto closed = [&] {
+        d.tap(342, 200); settle();
+        const auto now = store.load_settings(book).settings;
+        assert(app.view() == View::Reading && app.saved_record()->anchor == saved->anchor);
+        assert(now.font_size_px == before.font_size_px && now.margin_x_px == before.margin_x_px);
+    };
+    open_sheet(); closed();
+    open_sheet(); d.tap(140, preset_y); settle(); assert(app.view() == View::Typography); closed();
+    for (const int x : {256, 427, 598}) {
+        d.tap(342, 500); d.present();
+        // The dot screen of the bar starts below its edge line and reaches the letters without a blank box.
+        for (int y = 1080; y < 1088; ++y) for (int px = 0; px < 684; ++px) assert(app.canvas().pixel(px, y) == 15);
+        d.tap(x, 1150); settle();
+        assert(app.view() == View::Contents || app.view() == View::Refresh);
+        closed();
+    }
+    open_sheet();
+    for (const auto& [from, to] : {std::pair{28, 34}, std::pair{300, 520}, std::pair{654, 680}}) {
+        int dots = 0;
+        for (int y = 468; y < 516; ++y) for (int px = from; px < to; ++px) dots += app.canvas().pixel(px, y) == 8;
+        assert(dots >= (to - from) * 48 / 40);
+    }
+    closed();
     // Title font: cancel keeps it, accept and apply store it, and the picker pages past the first four entries.
     open_sheet();
     d.tap(next_page_x, pager_y); settle();
@@ -1359,7 +1447,8 @@ void run_app_typography_suite(const Context& ctx) {
     chapter_label_pages_test(ctx.font);
     book_opening_pages_test(ctx.font);
     title_forms_test(ctx.font);
-    endnotes_test(card / "Endnotes", fixtures);
+    endnotes_test(card / "Endnotes", fixtures, ctx.font);
+    note_term_test();
     book_titles_test(card / "BookTitles", fixtures, ctx.font);
     battery_fill_test(card / "BatteryFill", fixtures, ctx.font);
     dotted_label_test();

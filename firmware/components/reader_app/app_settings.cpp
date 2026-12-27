@@ -71,15 +71,18 @@ void ReaderApp::Impl::load_fonts(const ReaderSettings *preview) {
 void ReaderApp::Impl::draw_font_picker() {
     const bool unavailable = font_fallback || weight_unavailable;
     canvas.fill_rect(0, 500, 684, 716, 15);
-    canvas.line(0, 500, 683, 500, 1, 2);
-    text(tr("预览 · 尚未应用"), 36, 514, 24, 350, 3);
+    canvas.line(0, 500, 683, 500, picco() ? kPiccoRule : 1, 2);
+    if (picco()) close_outside(500);
+    const int strip_text_top = picco() ? top_for_middle(ui, 24, 526) : 514;
+    text(tr("预览 · 尚未应用"), 36, strip_text_top, 24, 350, 3);
     const auto choices = picker_fonts();
     const auto& chosen = heading_picker ? draft.heading_font : draft.font;
     const auto& applied = heading_picker ? edit_snapshot.config.settings.heading_font : edit_snapshot.config.settings.font;
     const auto label = heading_picker ? heading_font_name(chosen) : font_name(chosen);
     const auto width = std::min(220, text_width(label, 24));
-    text(label, 648 - width, 514, 24, width, 3);
-    canvas.line(0, 550, 683, 550, 1, 2);
+    text(label, 648 - width, strip_text_top, 24, width, 3);
+    if (picco()) { dotted_rule(0, 683, 550, kPiccoRule); bar_dots(501, 550); }
+    else canvas.line(0, 550, 683, 550, 1, 2);
     text(tr(heading_picker ? "章节标题字体" : "选择字体"), 36, 576, 32, 350, 1, true);
     const auto count = trf("共 {count} 款", {{"count", std::to_string(choices.size())}});
     text(count, 648 - text_width(count, 24), 582, 24, 220);
@@ -106,9 +109,10 @@ void ReaderApp::Impl::draw_font_picker() {
     center(std::to_string(font_picker_page + 1) + " / " + std::to_string(pages), 252, page_number_top, 180, page_number_size);
     if (font_picker_page + 1 < pages) button(Next, tr("下一页"), 432, pagination_top, 216, pagination_height);
     else disabled_button(tr("下一页"), 432, pagination_top, 216, pagination_height);
-    button(FontCancel, tr("取消"), 24, 1104, 312, 96);
-    if (!unavailable) button(FontAccept, tr("选用此字体"), 348, 1104, 312, 96, true);
-    else disabled_button(tr("选用此字体"), 348, 1104, 312, 96);
+    const int left = picco() ? 30 : 24, card_width = picco() ? 306 : 312;  // Fork: in line with the rows above.
+    button(FontCancel, tr("取消"), left, 1104, card_width, 96);
+    if (!unavailable) button(FontAccept, tr("选用此字体"), 348, 1104, card_width, 96, true);
+    else disabled_button(tr("选用此字体"), 348, 1104, card_width, 96);
 }
 
 void ReaderApp::Impl::font_picker_control(int id) {
@@ -242,13 +246,15 @@ void ReaderApp::Impl::draw_typography(bool prepare_images) {
     const bool txt = txt_name(book_path);
     canvas.fill_rect(0, panel_top, 684, 1216 - panel_top, 15);
     tabs(typography_tabs_top(), Typography);
-    canvas.fill_rect(24, panel_top + 5, 636, 44, 15);
+    if (!picco()) canvas.fill_rect(24, panel_top + 5, 636, 44, 15);
     const int strip_text_top = top_for_middle(ui, 24, panel_top + panel_strip / 2);
-    text(changed ? tr("预览 · 尚未应用") : tr("当前排版 · 此书"), 36, strip_text_top, 24, 340, 3);
-    constexpr int defaults_left = 420, defaults_width = 96;
+    text(changed ? tr("预览 · 尚未应用") : picco() ? tr("当前排版") : tr("当前排版 · 此书"), 36, strip_text_top, 24, 340, 3);
+    // Fork: no close button; a tap outside the sheet closes it, so the reset takes the right edge.
+    const int defaults_width = picco() ? text_width(tr("恢复默认"), 24) : 96, defaults_left = picco() ? 648 - defaults_width : 420;
     text(tr("恢复默认"), defaults_left, strip_text_top, 24, defaults_width);
-    hits.insert(hits.begin(), {defaults_left - 20, panel_top, defaults_width + 40, panel_strip, Defaults});
-    text(changed ? tr("放弃修改") : tr("收起"), changed ? 540 : 600, strip_text_top, 24, 120);
+    hits.insert(hits.begin(), {defaults_left - 20, panel_top, defaults_width + (picco() ? 56 : 40), panel_strip, Defaults});
+    if (picco()) bar_dots(panel_top + 1, panel_top + panel_strip);
+    else text(changed ? tr("放弃修改") : tr("收起"), changed ? 540 : 600, strip_text_top, 24, 120);
 
     const int style_top = typography_style_top();
     if (picco()) {
@@ -267,8 +273,8 @@ void ReaderApp::Impl::draw_typography(bool prepare_images) {
         const auto nav_row = [&](int id, const std::string& label, const std::string& value) {
             text(label, 36, top_for_middle(ui, 26, y + row_height / 2), 26, 300);
             const int w = std::min(260, text_width(value, 22));
-            text(value, 600 - w, top_for_middle(ui, 22, y + row_height / 2), 22, w, 3);
-            ui_icon(ui_icons::kCaretRight, 628, y + row_height / 2, 1);
+            text(value, 610 - w, top_for_middle(ui, 22, y + row_height / 2), 22, w, 3);
+            ui_icon(ui_icons::kCaretRight, 638, y + row_height / 2, 1);
             dotted_rule(36, 647, y + row_height - 2);
             hits.push_back({24, y, 636, row_height, id});
             y += row_height;
@@ -351,16 +357,16 @@ void ReaderApp::Impl::draw_typography(bool prepare_images) {
         ui_icon(ui_icons::kCaretDown, 612, pager_top + 32, typography_page + 1 < pages ? 1 : 5);
         if (typography_page) hits.push_back({0, pager_top, 205, 64, TypoPrev});
         if (typography_page + 1 < pages) hits.push_back({479, pager_top, 205, 64, TypoNext});
-        const int left = panel_card_left, card_width = panel_card_width;
+        constexpr int left = 30, card_width = 306, right = 348;  // The pills line up with the rows above.
         const int actions_top = typography_actions_top, action_height = typography_action_height;
         if (!font_fallback && !weight_unavailable && !mode_changed && draft.txt_reflow == settings.txt_reflow)
             button(Scope, tr("设为阅读默认"), left, actions_top, card_width, action_height);
         else disabled_button(tr("设为阅读默认"), left, actions_top, card_width, action_height);
         const bool layout_mode_changed = mode_changed || draft.txt_reflow != settings.txt_reflow;
         const bool mode_preview_valid = !layout_mode_changed || (preview_ready && preview.error.empty() && preview.end > preview.start);
-        if (font_fallback || weight_unavailable || !mode_preview_valid) disabled_button(tr("无法应用"), panel_card_right, actions_top, card_width, action_height);
-        else if (changed) button(Apply, tr("应用到此书"), panel_card_right, actions_top, card_width, action_height, true);
-        else button(Back, tr("完成"), panel_card_right, actions_top, card_width, action_height);
+        if (font_fallback || weight_unavailable || !mode_preview_valid) disabled_button(tr("无法应用"), right, actions_top, card_width, action_height);
+        else if (changed) button(Apply, tr("应用到此书"), right, actions_top, card_width, action_height, true);
+        else button(Back, tr("完成"), right, actions_top, card_width, action_height);
         return;
     }
     constexpr int card_width = panel_card_width, zone_width = 64;

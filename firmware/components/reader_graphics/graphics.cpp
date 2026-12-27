@@ -1182,6 +1182,25 @@ Page layout_page(Font& font, std::u32string_view text, std::size_t start, const 
         }
         return LayoutGlyph{scalar};
     };
+    // Fork: positions are asked for in rising order within a line, so one comparison settles almost every one.
+    struct TextRanges {
+        const std::vector<std::pair<std::uint32_t, std::uint32_t>>* ranges;
+        std::size_t next = 0, from = std::numeric_limits<std::size_t>::max();
+        void seek(std::size_t index) {
+            if (!ranges) return;
+            next = static_cast<std::size_t>(std::upper_bound(ranges->begin(), ranges->end(), index,
+                [](std::size_t at, const auto& range) { return at < range.second; }) - ranges->begin());
+            from = next < ranges->size() ? (*ranges)[next].first : std::numeric_limits<std::size_t>::max();
+        }
+        bool at(std::size_t index) {
+            if (index < from) return false;
+            seek(index);
+            return index >= from;
+        }
+    } hidden{spec.hidden_text}, bolded{spec.bold_text};
+    const auto extra_advance = [&](std::size_t index, char32_t scalar, int font_px) {
+        return bolded.at(index) && scalar != U' ' ? std::max(1, font_px / 24) : 0;
+    };
     const LayoutText layout_text(text, spec.txt_reflow ? soft_line_breaks : nullptr, spec.starts_in_paragraph);
     const auto alignment = styles ? styles->align : spec.justify ? TextAlign::Justify : TextAlign::Start;
     const bool inspect_script = spec.limit_english_justification && alignment == TextAlign::Justify;
@@ -1226,12 +1245,14 @@ Page layout_page(Font& font, std::u32string_view text, std::size_t start, const 
         const bool sparse = chosen.line.remaining_width(spec.width) >
             chosen.line.content_gap_budget(MeasuredLine::maximum_expansion_percent);
         MeasuredLine candidate = before_word;
+        bolded.seek(word_start);
         for (std::size_t i = word_start; i < overflow; ++i) {
             const auto letter_style = glyph_style(i);
             auto& face = font_for_slot(font, fonts, select_slot(letter_style.font_families, text[i]));
             if (!prepare_size(face, letter_style.font_px)) return;
-            const int advance = face.advance(text[i]);
+            int advance = face.advance(text[i]);
             if (advance < 0) { page.error = face.error(); return; }
+            advance += extra_advance(i, text[i], letter_style.font_px);
             candidate.include(text[i], i, advance, face, letter_style, i == word_start && leading_gap,
                               space_width, inspect_script);
             const auto offset = i + 1;
@@ -1268,6 +1289,8 @@ Page layout_page(Font& font, std::u32string_view text, std::size_t start, const 
                 if (at != flush.begin() && cursor - *std::prev(at) <= 4) indent = 0;
             }
         }
+        hidden.seek(cursor);
+        bolded.seek(cursor);
         MeasuredLine line;
         line.width = indent;
         line.height = spec.line_height;
@@ -1290,7 +1313,7 @@ Page layout_page(Font& font, std::u32string_view text, std::size_t start, const 
                 next_cancel_check += 64;
             }
             const auto format = glyph_style(end);
-            if (format.omitted || layout_text.suppressed(end)) { ++end; continue; }
+            if (format.omitted || layout_text.suppressed(end) || hidden.at(end)) { ++end; continue; }
             const auto source_scalar = layout_text.at(end);
             if (source_scalar == U'\n' || source_scalar == U'\r') {
                 ++end;
@@ -1336,8 +1359,9 @@ Page layout_page(Font& font, std::u32string_view text, std::size_t start, const 
             } else {
                 auto& face = font_for_slot(font, fonts, select_slot(format.font_families, scalar));
                 if (!prepare_size(face, format.font_px)) break;
-                const int width = face.advance(scalar);
+                int width = face.advance(scalar);
                 if (width < 0) { page.error = face.error(); break; }
+                width += extra_advance(end, scalar, format.font_px);
                 const bool can_adjust = inspect_script && (line.latin || latin_letter(scalar)) &&
                     !line.east_asian && !cjk(scalar);
                 if (line.width + width > spec.width && (!can_adjust ||
@@ -1421,8 +1445,10 @@ Page layout_page(Font& font, std::u32string_view text, std::size_t start, const 
         int gaps = 0;
         previous = none;
         prior = 0;
+        hidden.seek(cursor);
+        bolded.seek(cursor);
         for (std::size_t i = cursor; collect && i < end; ++i) {
-            if (layout_text.suppressed(i)) continue;
+            if (layout_text.suppressed(i) || hidden.at(i)) continue;
             const auto source_scalar = layout_text.at(i);
             if (source_scalar == U'\n' || source_scalar == U'\r') continue;
             const auto format = glyph_style(i);
@@ -1434,8 +1460,10 @@ Page layout_page(Font& font, std::u32string_view text, std::size_t start, const 
             const auto slot = select_slot(format.font_families, scalar);
             auto& face = font_for_slot(font, fonts, slot);
             if (!prepare_size(face, format.font_px)) break;
-            const int advance = face.advance(scalar);
+            int advance = face.advance(scalar);
             if (advance < 0) { page.error = face.error(); break; }
+            const bool bold = bolded.at(i);
+            advance += extra_advance(i, scalar, format.font_px);
             if (justify && i < line.content_end && previous != none && previous >= indent_end &&
                 justification_gap(prior, scalar) && break_after(prior, scalar)) {
                 const int adjustment = remaining * (gaps + 1) / justify_gaps - remaining * gaps / justify_gaps;
@@ -1449,8 +1477,8 @@ Page layout_page(Font& font, std::u32string_view text, std::size_t start, const 
             previous = i;
             prior = scalar;
             if (!format.hidden)
-                page.glyphs.push_back({scalar, i, x, baseline, format.font_px, advance, format.bold,
-                                      format.italic, format.underline, slot, false, glyph.source_scalars});
+                page.glyphs.push_back({scalar, i, x, baseline, format.font_px, advance, format.bold || bold,
+                                      format.italic, format.underline || (format.bold && bold), slot, false, glyph.source_scalars});
             x += advance;
             i += glyph.source_scalars - 1;
         }

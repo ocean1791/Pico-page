@@ -1604,13 +1604,25 @@ struct ReaderApp::Impl final : DisplayBackend {
     /** Fork Picco gray scale (0 black .. 15 white; Gray8 page updates keep 8 even steps). */
     static constexpr std::uint8_t kPiccoCharge = 11;  // battery level fill (user: gray level 3 of 8)
     static constexpr std::uint8_t kPiccoSelect = 9;   // selected tab, switch, button fill (user: light gray, level 4 of 8, never black)
-    static constexpr std::uint8_t kPiccoBar = 15;     // bar paper stays white; bar_fill() adds the dot screen
-    /** Fork: reading bars get a fine dot screen instead of a solid gray fill (user request). */
-    void bar_fill(int x, int y, int w, int h) {
-        canvas.fill_rect(x, y, w, h, 15);
+    static constexpr std::uint8_t kPiccoBar = 15;     // bar paper stays white; bar_dots() adds the dot screen
+    /** Fork: fine dot screen of the reading bars, laid over a finished bar between its edge lines. A dot is left
+     *  out where ink is closer than two pixels, so the screen runs right up to the letters and they stay clean. */
+    void bar_dots(int top, int bottom) {
         if (!picco()) return;
-        for (int row = 2; row < h; row += 4)
-            for (int col = (row / 4) % 2 ? 2 : 0; col < w; col += 4) canvas.pixel(x + col, y + row, 8);
+        const auto paper = [&](int x, int y) { return canvas.pixel(x, y) == 15; };
+        for (int y = (top + 6) & ~3; y < bottom - 3; y += 4)
+            for (int x = y & 4 ? 4 : 2; x < 682; x += 4) {
+                if (!paper(x, y) || !paper(x - 2, y) || !paper(x + 2, y) || !paper(x, y - 2) || !paper(x, y + 2)) continue;
+                if (!paper(x - 1, y - 1) || !paper(x, y - 1) || !paper(x + 1, y - 1) || !paper(x - 1, y) || !paper(x + 1, y) ||
+                    !paper(x - 1, y + 1) || !paper(x, y + 1) || !paper(x + 1, y + 1)) continue;
+                canvas.pixel(x, y, 8);
+            }
+    }
+    /** Lays `gray` over a pixel with 0..1 coverage, for smooth curves. */
+    void blend(int x, int y, std::uint8_t gray, float cover) {
+        if (cover <= 0) return;
+        const float under = canvas.pixel(x, y);
+        canvas.pixel(x, y, static_cast<std::uint8_t>(under + std::min(cover, 1.F) * (gray - under) + .5F));
     }
     /** Ink on a selected fill: white on dark selections, black on light ones. */
     std::uint8_t select_ink() const { return picco() && kPiccoSelect > 7 ? 1 : 15; }
@@ -1709,12 +1721,12 @@ struct ReaderApp::Impl final : DisplayBackend {
                      int less_id, int more_id, bool can_less, bool can_more) {
         const int cy = y + height / 2;
         text(label, 36, top_for_middle(ui, 26, cy), 26, 380);
-        constexpr int less_x = 452, more_x = 620, radius = 24;
+        constexpr int less_x = 456, more_x = 624, radius = 24;
         ring(less_x, cy, radius, 2, can_less ? 1 : 5);
         ring(more_x, cy, radius, 2, can_more ? 1 : 5);
-        canvas.fill_rect(less_x - 10, cy - 1, 20, 3, can_less ? 1 : 5);
-        canvas.fill_rect(more_x - 10, cy - 1, 20, 3, can_more ? 1 : 5);
-        canvas.fill_rect(more_x - 1, cy - 10, 3, 20, can_more ? 1 : 5);
+        canvas.fill_rect(less_x - 10, cy - 1, 21, 3, can_less ? 1 : 5);
+        canvas.fill_rect(more_x - 10, cy - 1, 21, 3, can_more ? 1 : 5);
+        canvas.fill_rect(more_x - 1, cy - 10, 3, 21, can_more ? 1 : 5);
         center(value, less_x + radius, top_for_middle(ui, 22, cy), more_x - less_x - 2 * radius, 22, 3);
         if (can_less) hits.push_back({less_x - 44, y, 88, height, less_id});
         if (can_more) hits.push_back({more_x - 44, y, 88, height, more_id});
@@ -1725,24 +1737,9 @@ struct ReaderApp::Impl final : DisplayBackend {
         constexpr int w = 92, h = 40;
         const std::uint8_t ink = on ? kPiccoSelect : 8;
         const int x = right - w, y = cy - h / 2;
-        // Rounded outline: two half rings joined by straight edges.
-        for (int t = 0; t < 2; ++t) {
-            canvas.line(x + h / 2, y + t, x + w - h / 2, y + t, ink, 1);
-            canvas.line(x + h / 2, y + h - 1 - t, x + w - h / 2, y + h - 1 - t, ink, 1);
-        }
-        for (int dy = -h / 2; dy < h / 2; ++dy)
-            for (int dx = -h / 2; dx <= 0; ++dx) {
-                const int d = dx * dx + dy * dy, r = h / 2;
-                if (d <= r * r && d >= (r - 2) * (r - 2)) {
-                    canvas.pixel(x + h / 2 + dx, cy + dy, ink);
-                    canvas.pixel(x + w - h / 2 - dx, cy + dy, ink);
-                }
-            }
+        rounded_rect(x, y, w, h, h / 2, 2, ink, false);
         // Knob on the left, label on the right, as on the Picco.
-        const int kx = x + h / 2 + 2;
-        for (int dy = -10; dy <= 10; ++dy)
-            for (int dx = -10; dx <= 10; ++dx)
-                if (dx * dx + dy * dy <= 100) canvas.pixel(kx + dx, cy + dy, ink);
+        rounded_rect(x + 11, cy - 10, 20, 20, 10, 0, ink, true);
         const std::string label = on ? "ON" : "OFF";
         text(label, x + 40 + (w - 40 - text_width(label, 18)) / 2 - 4, top_for_middle(ui, 18, cy), 18, w - 40, on ? 1 : 3, on);
     }
@@ -1810,7 +1807,7 @@ struct ReaderApp::Impl final : DisplayBackend {
     static constexpr int kPiccoTabIds[] = {Typography, ContentsTab, BookmarksTab, Refresh};
     void icon_tab_bar(int top, int active, const int* ids = kPanelTabIds, int count = 4, int height = 100) {
         const std::uint8_t paper = 15;
-        bar_fill(0, top, 684, height);
+        canvas.fill_rect(0, top, 684, height, 15);
         for (int i = 0; i < count; ++i) {
             const int x = i * 684 / count, width = (i + 1) * 684 / count - x;
             const bool on = ids[i] == active;
@@ -1824,6 +1821,9 @@ struct ReaderApp::Impl final : DisplayBackend {
         if (picco()) {
             // Picco: one light dotted edge instead of two black rules.
             dotted_rule(0, 683, top, kPiccoRule);
+            const int bottom = top + height;
+            if (bottom < 1200) dotted_rule(0, 683, bottom - 2, kPiccoRule);
+            bar_dots(top, bottom < 1200 ? bottom - 2 : 1216);
             return;
         }
         canvas.line(0, top, 683, top, 1, 2);
@@ -1831,6 +1831,17 @@ struct ReaderApp::Impl final : DisplayBackend {
     }
     void ring(int cx, int cy, int radius, int weight = 2, std::uint8_t gray = 1) {
         const int outer = radius * radius, inner = (radius - weight) * (radius - weight);
+        if (picco()) {
+            const int near = weight > radius ? -1 : (radius - weight - 1) * (radius - weight - 1), far = (radius + 1) * (radius + 1);
+            for (int y = -radius; y <= radius; ++y)
+                for (int x = -radius; x <= radius; ++x) {
+                    const int d = x * x + y * y;
+                    if (d <= near || d >= far) continue;
+                    const float distance = std::sqrt(static_cast<float>(d));
+                    blend(cx + x, cy + y, gray, std::min({1.F, radius + .5F - distance, distance - (radius - weight) + .5F}));
+                }
+            return;
+        }
         for (int y = -radius; y <= radius; ++y)
             for (int x = -radius; x <= radius; ++x) {
                 const int d = x * x + y * y;
@@ -1890,11 +1901,12 @@ struct ReaderApp::Impl final : DisplayBackend {
         }
         center(title, x, top_for_middle(ui, size, y + height / 2), width, size, gray, bold);
     }
-    /** Fork: rounded rectangle, outlined (weight) or filled. Corners use exact circle tests so the stroke keeps
-     *  one even width, with no stair-step thickening that reads as a blurred edge on e-ink. */
+    /** Fork: rounded rectangle, outlined (weight) or filled. Straight edges are solid ink; corners are smoothed like
+     *  the letters, so the stroke keeps one even width without steps. */
     void rounded_rect(int x, int y, int w, int h, int r, int weight, std::uint8_t gray, bool filled) {
         r = std::max(0, std::min({r, w / 2, h / 2}));
-        const int outer = r * r, inner_r = std::max(0, r - weight), inner = inner_r * inner_r;
+        const float inner = static_cast<float>(r - weight);
+        const int far = (2 * r + 1) * (2 * r + 1), near = std::max(0, 2 * (r - weight) - 1) * std::max(0, 2 * (r - weight) - 1);
         for (int row = 0; row < h; ++row) {
             const bool top = row < r, bottom = row >= h - r;
             if (!top && !bottom) {
@@ -1907,23 +1919,24 @@ struct ReaderApp::Impl final : DisplayBackend {
             for (int col = 0; col < r; ++col) {
                 const int cx2 = 2 * (r - col) - 1;
                 const int d = cx2 * cx2 + cy2 * cy2;
-                if (d > 4 * outer) continue;
-                const bool on = filled || d > 4 * inner || row < weight || row >= h - weight;
-                if (!on) continue;
-                canvas.pixel(x + col, y + row, gray);
-                canvas.pixel(x + w - 1 - col, y + row, gray);
+                if (d >= far || (!filled && d <= near)) continue;
+                const float distance = std::sqrt(static_cast<float>(d)) / 2;
+                const float cover = std::min(r + .5F - distance, filled ? 1.F : distance - inner + .5F);
+                blend(x + col, y + row, gray, cover);
+                blend(x + w - 1 - col, y + row, gray, cover);
             }
             const bool full_row = filled || row < weight || row >= h - weight;
             if (full_row) canvas.fill_rect(x + r, y + row, w - 2 * r, 1, gray);
         }
     }
     void button(int id, const std::string &title, int x, int y, int w, int h = 88,
-                bool selected = false, int size = 28, bool bold = false) {
+                bool selected = false, int size = 28, bool bold = false, bool on_bar = false) {
         if (picco()) {
             // Drawn 6 px inside the touch area so neighbouring buttons keep a clear gap.
             constexpr int inset = 6;
-            canvas.fill_rect(x, y, w, h, 15);
             const int dw = w - 2 * inset, dh = h - 2 * inset;
+            if (on_bar) rounded_rect(x + inset - 3, y + inset - 3, dw + 6, dh + 6, dh / 2 + 3, 0, 15, true);  // The dots run up to the pill.
+            else canvas.fill_rect(x, y, w, h, 15);
             rounded_rect(x + inset, y + inset, dw, dh, dh / 2, 2, selected ? kPiccoSelect : kPiccoEdge, selected);
             button_label(title, x + inset, y + inset, dw, dh, std::min(size, 27), selected ? select_ink() : 1, bold || selected);
             hits.push_back({x, y, w, h, id});
@@ -2039,6 +2052,18 @@ struct ReaderApp::Impl final : DisplayBackend {
             draft.fullscreen_reading != applied.fullscreen_reading || draft.page_notes != applied.page_notes || draft.book_opening != applied.book_opening || draft.page_number != applied.page_number || draft.heading_font != applied.heading_font || draft.font != applied.font || draft.font_weight != applied.font_weight || draft.font_size_px != applied.font_size_px ||
             draft.line_height != applied.line_height || draft.margin_x_px != applied.margin_x_px ||
             draft.paragraph_gap_lines != applied.paragraph_gap_lines || draft.indent_chars != applied.indent_chars;
+    }
+    /** Fork: chapter text as the page shows it, without the footnote signs it hides. */
+    std::u32string shown_text(std::size_t begin, std::size_t end) const {
+        std::u32string text;
+        for (const auto& range : chapter.notes.hidden) {
+            if (range.second <= begin) continue;
+            if (range.first >= end) break;
+            if (range.first > begin) text.append(chapter.text, begin, range.first - begin);
+            begin = range.second;
+        }
+        if (begin < end) text.append(chapter.text, begin, end - begin);
+        return text;
     }
     std::string chapter_label() const {
         if (txt_name(book_path) && document.metadata().txt_headings.empty()) return tr("正文");
@@ -2187,14 +2212,24 @@ struct ReaderApp::Impl final : DisplayBackend {
         return typography_style_top() - 16 - 100;
     }
     int typography_strip_top() const { return typography_tabs_top() - panel_strip; }
+    /** Fork: a tap on the page above an open sheet closes the sheet. The reading header keeps its own buttons. */
+    void close_outside(int top) {
+        const int from = view == View::Typography ? 0 : 104;
+        hits.push_back({0, from, 684, top - from, Back});
+    }
     void tabs(int top, int active) {
-        bar_fill(0, top - panel_strip, 684, panel_strip);
+        canvas.fill_rect(0, top - panel_strip, 684, panel_strip, 15);
         if (picco()) canvas.line(0, top - panel_strip, 683, top - panel_strip, kPiccoRule, 2);  // Fork: soft sheet edge.
         else canvas.line(0, top - panel_strip, 683, top - panel_strip, 1, 3);
         // Collapse handle: a caret centred in the strip.
-        ui_icon(ui_icons::kCaretDown, 342, top - panel_strip / 2, 3, ui_icons::kSize, picco() ? kPiccoBar : 15);
+        // Fork: the typography strip carries words instead, and draws its own screen after them.
+        if (!picco() || active != Typography) {
+            ui_icon(ui_icons::kCaretDown, 342, top - panel_strip / 2, 3, ui_icons::kSize, picco() ? kPiccoBar : 15);
+            bar_dots(top - panel_strip + 1, top);
+        }
         hits.push_back({0, top - panel_strip, 684, panel_strip, Back});
         if (picco()) {
+            close_outside(top - panel_strip);
             if (active == Contents) active = contents_bookmarks ? BookmarksTab : ContentsTab;
             icon_tab_bar(top, active, kPiccoTabIds, 4);
         } else icon_tab_bar(top, active);
@@ -2715,7 +2750,7 @@ struct ReaderApp::Impl final : DisplayBackend {
         // Fork v10: book-style chapter openings and flush paragraphs. v11: chapter labels stay with their title.
         // v12: centred scene breaks. v13: chapter numbers split from names in more forms. v14: notes that end in a back-link, notes on words.
         const auto revision = spec.original_epub ? ":original-pagination-v11\n" :
-            txt_name(book_path) ? ":txt-pagination-v8\n" : ":pagination-v14\n";
+            txt_name(book_path) ? ":txt-pagination-v8\n" : ":pagination-v15\n";
         pages_header = std::string(kPageIndexSignature) + revision_for(book_path, document.metadata()) + revision + book_path + "\n" + font_file + "\n" + geometry +
             document.metadata().book_id + "\n" + font_identity + "\n";
         if (spec.justify) pages_header += "justify\n";
@@ -3259,6 +3294,14 @@ struct ReaderApp::Impl final : DisplayBackend {
             text(name, 36, y + 18, 28, name_width);
             text(description, 36, y + 62, 24, name_width, 3);
         }
+        if (picco()) {
+            if (state) text(state, 600 - text_width(state, 22), top_for_middle(ui, 22, y + height / 2), 22, 100, 3);
+            ring(631, y + height / 2, 16, 2, selected ? kPiccoSelect : 6);
+            if (selected) ring(631, y + height / 2, 8, 9, kPiccoSelect);
+            dotted_rule(36, 647, y + height - 2);
+            hits.push_back({24, y, 636, height, id});
+            return;
+        }
         if (state) text(state, 500, y + height / 2 - 13, 24, 100, 3);
         for (int dy = -18; dy <= 18; ++dy)
             for (int dx = -18; dx <= 18; ++dx) {
@@ -3269,6 +3312,18 @@ struct ReaderApp::Impl final : DisplayBackend {
         canvas.line(36, y + height - 1, 648, y + height - 1, 12, 2);
         hits.push_back({24, y, 636, height, id});
     }
+    /** Fork: blanks the line of the page-foot notes that a bar or sheet starting at `edge` would cut through. */
+    void clear_cut_note(const graphics::Page& shown, int edge) {
+        if (shown.note_rule < 0 || shown.note_rule >= edge) return;
+        int top = edge;
+        bool whole_line = false;
+        for (const auto& glyph : shown.note_glyphs) {
+            if (glyph.baseline + glyph.font_px / 3 <= edge) whole_line = true;
+            else if (glyph.baseline - glyph.font_px < edge) top = std::min(top, glyph.baseline - glyph.font_px);
+        }
+        if (!whole_line) top = shown.note_rule;
+        canvas.fill_rect(0, top, 684, edge - top, 15);
+    }
     bool panel_background(int top, bool live = true) {
         hits.clear();
         if (has_book()) {
@@ -3277,6 +3332,7 @@ struct ReaderApp::Impl final : DisplayBackend {
             for (const auto &line : page.lines)
                 if ((line.top < 104 && line.bottom > 104) || (line.top < top && line.bottom > top))
                     canvas.fill_rect(0, line.top, 684, line.bottom - line.top + 1, 15);
+            clear_cut_note(page, top);
             if (live) reading_header(true);
             else header(document.metadata().title, 0, "", 660, &body);
         } else {
@@ -3299,9 +3355,8 @@ struct ReaderApp::Impl final : DisplayBackend {
             const auto radio_row = [&](int id, const char* label, const char* hint, bool selected) {
                 text(tr(label), 36, y + 12, 26, 480);
                 text(tr(hint), 36, y + 48, 20, 520, 3);
-                ring(620, y + row_height / 2, 16, 2, selected ? kPiccoSelect : 6);
-                if (selected) for (int dy = -8; dy <= 8; ++dy) for (int dx = -8; dx <= 8; ++dx)
-                    if (dx * dx + dy * dy <= 64) canvas.pixel(620 + dx, y + row_height / 2 + dy, kPiccoSelect);
+                ring(631, y + row_height / 2, 16, 2, selected ? kPiccoSelect : 6);
+                if (selected) ring(631, y + row_height / 2, 8, 9, kPiccoSelect);
                 dotted_rule(36, 647, y + row_height - 2);
                 hits.push_back({24, y, 636, row_height, id});
                 y += row_height;
@@ -3309,8 +3364,8 @@ struct ReaderApp::Impl final : DisplayBackend {
             const auto nav_row = [&](int id, const std::string& label, const std::string& value) {
                 text(label, 36, top_for_middle(ui, 26, y + row_height / 2), 26, 360);
                 const int w = std::min(220, text_width(value, 22));
-                text(value, 600 - w, top_for_middle(ui, 22, y + row_height / 2), 22, w, 3);
-                if (id) ui_icon(ui_icons::kCaretRight, 628, y + row_height / 2, 1);
+                text(value, (id ? 610 : 648) - w, top_for_middle(ui, 22, y + row_height / 2), 22, w, 3);
+                if (id) ui_icon(ui_icons::kCaretRight, 638, y + row_height / 2, 1);
                 dotted_rule(36, 647, y + row_height - 2);
                 if (id) hits.push_back({24, y, 636, row_height, id});
                 y += row_height;

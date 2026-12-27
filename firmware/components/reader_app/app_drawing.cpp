@@ -168,7 +168,7 @@ ReaderApp::Impl::Folio ReaderApp::Impl::folio() const {
 }
 
 void ReaderApp::Impl::reading_header(bool panel) {
-    bar_fill(0, 0, 684, 104);  // Fork: Picco bars carry a fine dot screen.
+    canvas.fill_rect(0, 0, 684, 104, 15);
     const auto back_label = panel ? tr("‹ 正文") : tr("‹ 书库");
     int chapter_left = 32 + std::max(100, text_width(back_label, 28) + 16);
     if (panel) text(back_label, 28, 32, 28, chapter_left - 32);
@@ -214,7 +214,9 @@ void ReaderApp::Impl::reading_header(bool panel) {
                device_column_width, 22, 3);
         draw_battery_icon(column_left + device_column_width / 2, bottom_row_center);
         const bool present = !page_bookmarks().empty();
-        canvas.line(bookmark_cell_left, 16, bookmark_cell_left, 87, 12, 2);
+        if (picco()) for (int y = 16; y < 88; y += 4) canvas.fill_rect(bookmark_cell_left, y, 2, 2, kPiccoRule);
+        else canvas.line(bookmark_cell_left, 16, bookmark_cell_left, 87, 12, 2);
+        bar_dots(-4, 102);  // Fork: before the ribbon, whose inside stays clean paper.
         // Fork: icon only, larger and centred in the header, with a 3 px outline; the whole cell stays tappable.
         if (picco()) bookmark_ribbon(bookmark_cell_left + (684 - bookmark_cell_left) / 2, 26, 52, present, 16, 14, 3);
         else {
@@ -223,7 +225,8 @@ void ReaderApp::Impl::reading_header(bool panel) {
         }
         hits.push_back({bookmark_cell_left, 0, 684 - bookmark_cell_left, 104, BookmarkToggle});
     }
-    if (picco()) dotted_rule(0, 683, 103, kPiccoRule);  // Fork: light dotted edge under the reading header.
+    if (!tools_open) bar_dots(-4, 102);
+    if (picco()) dotted_rule(0, 683, 102, kPiccoRule);  // Fork: light dotted edge under the reading header.
     else canvas.line(0, 103, 683, 103, 1, 3);
 }
 

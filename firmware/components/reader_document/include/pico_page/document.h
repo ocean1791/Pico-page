@@ -110,7 +110,11 @@ struct ChapterNoteMarks {
     bool ready = false;
     bool enabled = false;
     std::vector<std::uint32_t> refs;    // Link indices, ordered by link start.
-    std::vector<std::u32string> texts;  // Note text (marker first) for each ref.
+    std::vector<std::u32string> texts;  // Note text (number first) for each ref.
+    // For each ref, the words set bold for it and tapped to read it; a number, or a sign after no word, is its own term.
+    std::vector<std::pair<std::uint32_t, std::uint32_t>> terms;
+    std::vector<std::pair<std::uint32_t, std::uint32_t>> bold;    // Terms that are words of the text, ordered.
+    std::vector<std::pair<std::uint32_t, std::uint32_t>> hidden;  // Signs left out because their term is bold, ordered.
     std::vector<std::pair<std::uint32_t, std::uint32_t>> bodies;  // Same-chapter note bodies left out of the flow.
     std::vector<int> heights;  // Laid-out note heights for height_key (0 = not measured yet).
     std::uint64_t height_key = 0;

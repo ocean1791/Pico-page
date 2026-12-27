@@ -700,6 +700,7 @@
     {"当前分区布局无法使用联网更新。请备份 TF 卡，并用电脑访问 picopage.wulu.zone/install/ 完整重装固件。", "This partition layout does not support online updates. Back up the microSD card, then use a computer to reinstall the full firmware at picopage.wulu.zone/install/."},
     {"当前可用内存不足，暂时无法查词。", "Not enough memory to look up words right now."},
     {"当前所在章节", "Current chapter"},
+    {"当前排版", "Current layout"},
     {"当前排版 · 此书", "Current layout · This book"},
     {"当前时间", "Current time"},
     {"当前版本", "Current version"},

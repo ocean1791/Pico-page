@@ -180,6 +180,16 @@ std::u32string compose_note(const std::u32string& marker, std::u32string body) {
     if (body.empty()) return {};
     return marker + U' ' + body;
 }
+/** The words that a sign such as * or † stands for. Numbers keep their place: they also order the notes. */
+app_detail::NoteTerm sign_term(const Chapter& source, const DocumentLink& link, const std::u32string& marker, const std::u32string& note) {
+    if (note.size() <= marker.size() + 1 || std::none_of(marker.begin(), marker.end(), [](char32_t c) { return c == U'*' || c == 0x2020 || c == 0x2021; }) ||
+        std::any_of(marker.begin(), marker.end(), [](char32_t c) { return (c >= U'0' && c <= U'9') || (c >= 0x2070 && c <= 0x2079); })) return {};
+    const auto block = std::lower_bound(source.blocks.begin(), source.blocks.end(), link.begin,
+        [](const TextBlock& item, std::uint32_t at) { return item.end <= at; });
+    if (block == source.blocks.end() || block->begin > link.begin ||
+        (block->kind != BlockKind::Paragraph && block->kind != BlockKind::ListItem)) return {};
+    return app_detail::note_term(source.text, block->begin, link.begin, std::u32string_view(note).substr(marker.size() + 1));
+}
 char32_t base_latin(char32_t c);
 std::u32string compose_word_note(const std::u32string& words, const std::u32string& body) {
     const bool repeated = body.size() >= words.size() && std::equal(words.begin(), words.end(), body.begin(),
@@ -281,6 +291,7 @@ const ChapterNoteMarks& chapter_notes(const Chapter& source, bool enabled) {
     std::unordered_map<std::string_view, std::uint32_t> fragments;
     std::vector<std::uint32_t> refs;
     std::vector<std::u32string> texts;
+    std::vector<std::pair<std::uint32_t, std::uint32_t>> terms;
     for (std::uint32_t i = 0; i < source.links.size(); ++i) {
         const auto& link = source.links[i];
         const auto marker = note_marker(source, link);
@@ -306,8 +317,22 @@ const ChapterNoteMarks& chapter_notes(const Chapter& source, bool enabled) {
             if (found == store.texts.end()) continue;
             body = graphics::decode_utf8(found->second);
         }
-        auto text = marker.empty() ? compose_word_note(words, body) : compose_note(marker, std::move(body));
+        auto term = std::make_pair(link.begin, link.end);
+        std::u32string text;
+        if (marker.empty()) {
+            while (term.first < term.second && blank(source.text[term.first])) ++term.first;
+            while (term.second > term.first && blank(source.text[term.second - 1])) --term.second;
+            text = compose_word_note(words, body);
+        } else {
+            text = compose_note(marker, std::move(body));
+            if (const auto found = sign_term(source, link, marker, text); found.end) {
+                term = {static_cast<std::uint32_t>(found.begin), static_cast<std::uint32_t>(found.end)};
+                text.erase(0, marker.size() + 1);
+                if (!found.in_note) text = source.text.substr(found.begin, found.end - found.begin) + U": " + text;
+            }
+        }
         if (text.empty()) continue;
+        terms.push_back(term);
         refs.push_back(i);
         texts.push_back(std::move(text));
     }
@@ -323,8 +348,14 @@ const ChapterNoteMarks& chapter_notes(const Chapter& source, bool enabled) {
         const auto at = source.links[refs[i]].begin;
         const auto body = std::upper_bound(bodies.begin(), bodies.end(), std::make_pair(at, UINT32_MAX));
         if (body != bodies.begin() && at < std::prev(body)->second) continue;  // A reference inside a note.
+        const auto& link = source.links[refs[i]];
         marks.refs.push_back(refs[i]);
         marks.texts.push_back(std::move(texts[i]));
+        marks.terms.push_back(terms[i]);
+        const bool sign = !note_marker(source, link).empty();
+        if (sign && terms[i].first == link.begin) continue;
+        marks.bold.push_back(terms[i]);
+        if (sign) marks.hidden.emplace_back(link.begin, link.end);
     }
     return marks;
 }
@@ -982,6 +1013,7 @@ graphics::Page plan_page_rows(graphics::Font& font, const Chapter& source, std::
             // Capitals keep one scalar each, so the copy maps back to the source by a fixed offset.
             std::u32string capitals(source.text, cursor, section_end - cursor);
             for (auto& scalar : capitals) scalar = upper_latin(scalar);
+            part.hidden_text = part.bold_text = nullptr;
             section = graphics::layout_page(font, capitals, 0, part, collect, stop, &heading_format, fonts);
             section.start += cursor; section.end += cursor;
             for (auto& line : section.lines) { line.start += cursor; line.end += cursor; }
@@ -1047,7 +1079,6 @@ std::string dotted_label(const std::string& title) {
     for (std::size_t i = label.title; i < text.size(); ++i) append_utf8(dotted, text[i]);
     return dotted;
 }
-bool note_symbol(const Chapter& source, const DocumentLink& link) { return !note_marker(source, link).empty(); }
 namespace {
 bool images_between(const Chapter& source, std::size_t begin, std::size_t end) {
     for (const auto& image : source.images)
@@ -1117,6 +1148,7 @@ graphics::Page layout_note(graphics::Font& font, const std::u32string& text, con
     part.paragraph_gap = 0;
     part.txt_reflow = false;
     part.starts_in_paragraph = false;
+    part.hidden_text = part.bold_text = nullptr;
     const graphics::StyledLayout italic{0, 0, spec.justify ? graphics::TextAlign::Justify : graphics::TextAlign::Start,
         [&](std::size_t) { return graphics::GlyphStyle{geometry.font_px, geometry.line, false, true}; }};
     return graphics::layout_page(font, text, 0, part, collect, {}, &italic);
@@ -1186,9 +1218,12 @@ void place_notes(graphics::Font& font, const Chapter& source, const ChapterNoteM
 }
 }
 graphics::Page plan_content(graphics::Font& font, const Chapter& source, std::size_t start,
-                            const graphics::LayoutSpec& spec, bool collect, const std::function<bool()>& stop,
+                            const graphics::LayoutSpec& requested, bool collect, const std::function<bool()>& stop,
                             const graphics::AuthorFonts* fonts) {
-    const auto& marks = chapter_notes(source, spec.page_notes);
+    const auto& marks = chapter_notes(source, requested.page_notes);
+    auto spec = requested;
+    if (!marks.hidden.empty()) spec.hidden_text = &marks.hidden;
+    if (!marks.bold.empty()) spec.bold_text = &marks.bold;
     start = readable_offset(source, start, spec.original_epub);
     auto page = plan_body(font, source, start, spec, collect, stop, fonts);
     auto body_spec = spec;

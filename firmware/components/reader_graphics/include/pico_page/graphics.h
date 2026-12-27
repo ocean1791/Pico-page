@@ -192,6 +192,10 @@ struct LayoutSpec {
     const std::vector<std::uint32_t>* flush_paragraphs = nullptr;
     /** Fork: Latin quotes and end punctuation of justified lines hang into the margins. Drawing only; breaks are unchanged. */
     bool hanging_punctuation = false;
+    /** Fork: sorted ranges of the text that are not shown and take no room (footnote signs). */
+    const std::vector<std::pair<std::uint32_t, std::uint32_t>>* hidden_text = nullptr;
+    /** Fork: sorted ranges drawn bold, each letter wider by its thicker strokes (words that have a footnote). */
+    const std::vector<std::pair<std::uint32_t, std::uint32_t>>* bold_text = nullptr;
 };
 
 struct PositionedGlyph {

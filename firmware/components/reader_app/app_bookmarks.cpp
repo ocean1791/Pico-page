@@ -31,7 +31,7 @@ void ReaderApp::Impl::toggle_bookmark() {
         bookmark.anchor = visible->anchor;
         bookmark.chapter = snippet(decode_utf8(chapter_label()), 40);
         const auto start = std::min(page.start, chapter.text.size());
-        bookmark.excerpt = snippet(std::u32string_view(chapter.text).substr(start, std::min<std::size_t>(page.end, chapter.text.size()) - start), 40);
+        bookmark.excerpt = snippet(shown_text(start, std::min<std::size_t>(page.end, chapter.text.size())), 40);
         bookmark.percent = book_percent_value(page.start, page.end);
         list.push_back(std::move(bookmark));
     } else {
@@ -134,7 +134,7 @@ void ReaderApp::Impl::save_highlight() {
     highlight.anchor = start_anchor;
     highlight.end = end_anchor;
     highlight.chapter = snippet(decode_utf8(chapter_label()), 40);
-    highlight.excerpt = snippet(std::u32string_view(chapter.text).substr(begin, end - begin), 160);
+    highlight.excerpt = snippet(shown_text(begin, end), 160);
     highlight.percent = book_percent_value(page.start, page.end);
     list.push_back(std::move(highlight));
     close_dictionary();
@@ -151,9 +151,9 @@ void ReaderApp::Impl::delete_highlight(std::size_t index) {
 
 void ReaderApp::Impl::draw_toolbar() {
     // Fork: Boox-style icon tab bar; opening a tab shows the same bar on top of its panel.
-    bar_fill(0, toolbar_top, 684, 1216 - toolbar_top);
+    canvas.fill_rect(0, toolbar_top, 684, 1216 - toolbar_top, 15);
     if (!picco()) canvas.line(0, toolbar_top, 683, toolbar_top, 1, 3);
-    if (picco()) icon_tab_bar(toolbar_top + 8, 0, kPiccoTabIds, 4, 120);
+    if (picco()) icon_tab_bar(toolbar_top + 8, 0, kPiccoTabIds, 4, 128);
     else icon_tab_bar(toolbar_top + 8, 0, kToolbarIds, 5, 120);
 }
 
@@ -167,6 +167,7 @@ void ReaderApp::Impl::draw_tools() {
     for (const auto &line : page.lines)
         if ((line.top < 104 && line.bottom > 104) || (line.top < toolbar_top && line.bottom > toolbar_top))
             canvas.fill_rect(0, line.top, 684, line.bottom - line.top + 1, 15);
+    clear_cut_note(page, toolbar_top);
     reading_header();
     draw_toolbar();
     if (!notice().empty()) {
@@ -251,7 +252,8 @@ void ReaderApp::Impl::contents_switch(int top) {
     if (!contents_bookmarks) {
         const std::string label = tr("快速跳转 ›");
         jump_left = 684 - text_width(label, label_size) - 2 * padding;
-        canvas.fill_rect(jump_left, top, 2, contents_switch_height, 1);
+        if (picco()) for (int y = top + 16; y < bottom - 16; y += 4) canvas.fill_rect(jump_left, y, 2, 2, kPiccoRule);
+        else canvas.fill_rect(jump_left, top, 2, contents_switch_height, 1);
         center(label, jump_left + 2, top_for_middle(ui, label_size, middle),
                684 - jump_left - 2, label_size, 1);
         hits.push_back({jump_left, top, 684 - jump_left, contents_switch_height, ContentsJumpOpen});

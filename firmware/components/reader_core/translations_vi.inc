@@ -700,6 +700,7 @@
     {"当前分区布局无法使用联网更新。请备份 TF 卡，并用电脑访问 picopage.wulu.zone/install/ 完整重装固件。", "Bố cục phân vùng này không hỗ trợ cập nhật trực tuyến. Hãy sao lưu thẻ TF rồi dùng máy tính truy cập picopage.wulu.zone/install/ để cài đặt lại toàn bộ firmware."},
     {"当前可用内存不足，暂时无法查词。", "Hiện không đủ bộ nhớ để tra từ."},
     {"当前所在章节", "Chương hiện tại"},
+    {"当前排版", "Dàn trang hiện tại"},
     {"当前排版 · 此书", "Dàn trang hiện tại · Sách này"},
     {"当前时间", "Giờ hiện tại"},
     {"当前版本", "Phiên bản hiện tại"},

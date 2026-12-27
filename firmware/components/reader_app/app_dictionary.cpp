@@ -332,14 +332,16 @@ void ReaderApp::Impl::draw_dictionary() {
         handle(boxes.front(), true); handle(boxes.back(), false);
     }
     if (dictionary_selecting && highlight_mode()) {
-        bar_fill(0, selection_controls_top, 684, 1216 - footer_top);
+        clear_cut_note(page, selection_controls_top);
+        canvas.fill_rect(0, selection_controls_top, 684, 1216 - footer_top, 15);
         dotted_rule(0, 683, selection_controls_top, kPiccoRule);
+        bar_dots(selection_controls_top, selection_controls_top + 1216 - footer_top);
         if (!dictionary_notice.empty()) {
             canvas.fill_rect(0, selection_controls_top - 40, 684, 40, 15);
             text(dictionary_notice, 24, selection_controls_top - 34, 20, 636, 3);
         }
-        button(DictionaryClose, tr("取消"), 24, selection_controls_top + 14, 306, 64, false, 23);
-        if (!dictionary_contact) button(HighlightSave, tr("划线"), 354, selection_controls_top + 14, 306, 64, true, 23);
+        button(DictionaryClose, tr("取消"), 30, selection_controls_top + 14, 306, 64, false, 23, false, true);
+        if (!dictionary_contact) button(HighlightSave, tr("划线"), 348, selection_controls_top + 14, 306, 64, true, 23, false, true);
         return;
     }
     if (dictionary_selecting) {
