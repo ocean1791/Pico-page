@@ -9,6 +9,7 @@
 #include <charconv>
 #include <cstring>
 #include <initializer_list>
+#include <tuple>
 
 namespace pico_page {
 bool valid_dictionary_id(const std::string& path) {
@@ -81,7 +82,7 @@ bool apply(toml_datum_t table, bool book, ReaderSettings& settings, ConfigDiagno
     }
     if (!(book ? allowed_fields(table, {"schema_version", "reader", "display"}, "", diagnostic)
                : allowed_fields(table, {"schema_version", "reader", "display", "library", "power", "network", "dictionary", "onboarding", "system", "statistics", "keys"}, "", diagnostic)) ||
-        !allowed_fields(toml_get(table, "reader"), {"font", "font_weight", "original_weight_adjustment", "font_size_px", "line_height", "margin_x_px", "paragraph_gap_lines", "indent_chars", "justify", "fullscreen_reading", "original_epub", "txt_reflow", "page_notes", "heading_font", "book_opening", "page_number"}, "reader", diagnostic) ||
+        !allowed_fields(toml_get(table, "reader"), {"font", "font_weight", "original_weight_adjustment", "font_size_px", "line_height", "margin_x_px", "margin_top_px", "margin_bottom_px", "paragraph_gap_lines", "indent_chars", "justify", "fullscreen_reading", "original_epub", "txt_reflow", "page_notes", "heading_font", "book_opening", "page_number"}, "reader", diagnostic) ||
         !allowed_fields(toml_get(table, "display"), {"refresh_preset", "balanced_full_refresh_pages", "fast_full_refresh_pages"}, "display", diagnostic) ||
         !allowed_fields(toml_get(table, "library"), {"roots", "view", "sort", "folders", "home", "flat"}, "library", diagnostic) ||
         !allowed_fields(toml_get(table, "dictionary"), {"enabled"}, "dictionary", diagnostic) ||
@@ -199,6 +200,16 @@ bool apply(toml_datum_t table, bool book, ReaderSettings& settings, ConfigDiagno
         diagnostic.detail = "expected integer in range " + std::to_string(minimum) + ".." + std::to_string(maximum);
         if (value.type != TOML_INT64 || value.u.int64 < minimum || value.u.int64 > maximum) return false;
         (font_size ? settings.font_size_px : indent ? settings.indent_chars : settings.margin_x_px) = static_cast<int>(value.u.int64);
+    }
+
+    for (const auto& [field, minimum, target] : {std::tuple<const char*, int, int*>{"reader.margin_top_px", kReaderMarginTopMinPx, &settings.margin_top_px},
+                                                 std::tuple<const char*, int, int*>{"reader.margin_bottom_px", kReaderMarginBottomMinPx, &settings.margin_bottom_px}}) {
+        value = toml_seek(table, field);
+        if (value.type == TOML_UNKNOWN) continue;
+        diagnostic.field = field;
+        diagnostic.detail = "expected integer in range " + std::to_string(minimum) + ".." + std::to_string(kReaderMarginYMaxPx);
+        if (value.type != TOML_INT64 || value.u.int64 < minimum || value.u.int64 > kReaderMarginYMaxPx) return false;
+        *target = static_cast<int>(value.u.int64);
     }
 
     for (const char* field : {"reader.line_height", "reader.paragraph_gap_lines"}) {
@@ -462,6 +473,8 @@ SettingValues setting_values(const ReaderSettings& values, bool global = false) 
             {"reader.font_size_px", std::to_string(values.font_size_px)},
             {"reader.line_height", number(values.line_height)},
             {"reader.margin_x_px", std::to_string(values.margin_x_px)},
+            {"reader.margin_top_px", std::to_string(values.margin_top_px)},
+            {"reader.margin_bottom_px", std::to_string(values.margin_bottom_px)},
             {"reader.paragraph_gap_lines", number(values.paragraph_gap_lines)},
             {"reader.indent_chars", std::to_string(values.indent_chars)},
             {"reader.justify", values.justify ? "true" : "false"},

@@ -104,6 +104,14 @@ inline constexpr int kReaderMarginMinPx = 10;
 constexpr int kReaderMarginMaxPx = 52;
 constexpr int kReaderMarginFineStepBelowPx = 24;
 /** Margin stepper: 2 px steps below 24 px, 4 px steps from 24 px up, clamped to 10..52. */
+// Fork: space above and below the text. The defaults are the distances the page always had.
+inline constexpr int kReaderMarginYDefaultPx = 24, kReaderMarginYMaxPx = 120;
+inline constexpr int kReaderMarginTopMinPx = 16, kReaderMarginBottomMinPx = 24;  // The page number needs the last 24 px.
+inline int step_reader_margin_y(int margin, int direction, int minimum) {
+    const int step = (direction > 0 ? margin < 40 : margin <= 40) ? 4 : 8;
+    const int next = margin + direction * step;
+    return next < minimum ? minimum : next > kReaderMarginYMaxPx ? kReaderMarginYMaxPx : next;
+}
 inline int step_reader_margin(int margin, int direction) {
     const bool fine = direction > 0 ? margin < kReaderMarginFineStepBelowPx : margin <= kReaderMarginFineStepBelowPx;
     const int next = margin + direction * (fine ? 2 : 4);
@@ -136,6 +144,7 @@ struct ReaderSettings {
     int font_size_px = 38;
     double line_height = 1.5;
     int margin_x_px = 36;
+    int margin_top_px = kReaderMarginYDefaultPx, margin_bottom_px = kReaderMarginYDefaultPx;
     double paragraph_gap_lines = 0;
     int indent_chars = 2;
     bool justify = false;

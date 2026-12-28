@@ -249,7 +249,7 @@ struct Page {
     std::size_t initial_start = 0;
     bool opening = false;  // Fork: the page starts with a chapter title, so it carries no page number.
     // Fork: a bare chapter number above its title stands between two drawn dashes; px = 0 when the page has none.
-    struct NumberDashes { int left = 0, right = 0, baseline = 0, px = 0; } number_dashes;
+    struct NumberDashes { int left = 0, right = 0, baseline = 0, px = 0, font_px = 0; } number_dashes;
     int note_rule = -1;
     std::vector<Note> notes;
     std::vector<PositionedGlyph> note_glyphs;

@@ -323,16 +323,25 @@ void ReaderApp::Impl::draw_typography(bool prepare_images) {
             });
         if (!txt && !spec.original_epub) rows.push_back([&] { switch_row(BookOpeningToggle, tr("书籍式章首"), draft.book_opening); });
         if (!txt) rows.push_back([&] { nav_row(HeadingFontChoice, tr("章节标题字体"), heading_font_name(draft.heading_font)); });
+        // Fork: the three margins stand together.
+        rows.push_back([&] {
+            step(tr("左右边距"), std::to_string(draft.margin_x_px), MarginLess, MarginMore,
+                 draft.margin_x_px > kReaderMarginMinPx, draft.margin_x_px < kReaderMarginMaxPx);
+        });
+        rows.push_back([&] {
+            step(tr("上边距"), std::to_string(draft.margin_top_px), MarginTopLess, MarginTopMore,
+                 draft.margin_top_px > kReaderMarginTopMinPx, draft.margin_top_px < kReaderMarginYMaxPx);
+        });
+        rows.push_back([&] {
+            step(tr("下边距"), std::to_string(draft.margin_bottom_px), MarginBottomLess, MarginBottomMore,
+                 draft.margin_bottom_px > kReaderMarginBottomMinPx, draft.margin_bottom_px < kReaderMarginYMaxPx);
+        });
         rows.push_back([&] {
             if (spec.original_epub) {
                 const int adjustment = draft.original_weight_adjustment;
                 step(tr("字重"), adjustment < 0 ? tr("稍细") : adjustment > 0 ? tr("稍粗") : tr("按原书"),
                      OriginalWeightLess, OriginalWeightMore, adjustment > -1, adjustment < 1);
             } else step(tr("字重"), weight_name(draft.font_weight), FontWeightLess, FontWeightMore, !light_floor, draft.font_weight != "bold");
-        });
-        rows.push_back([&] {
-            step(tr("页边距"), std::to_string(draft.margin_x_px), MarginLess, MarginMore,
-                 draft.margin_x_px > kReaderMarginMinPx, draft.margin_x_px < kReaderMarginMaxPx);
         });
         if (!spec.original_epub) {
             rows.push_back([&] {

@@ -1026,7 +1026,8 @@ static void title_forms_test(const fs::path& font) {
         {U"Chương 1: Gió", 10}, {U"CHƯƠNG 12 - Gió", 12}, {U"Chương 7. Gió", 10}, {U"Chương 12 Gió", 10}, {U"3: Gió", 3}, {U"VI. Gió", 4},
         {U"05 - Gió", 5}, {U"Quyển 2 Chương 5: Gió", 18}, {U"Chương Mười Hai: Gió", 17}, {U"Chapter 3: Wind", 11}, {U"Hồi 5: Gió", 7},
         {U"1984", 0}, {U"7 Chú lùn", 0}, {U"2.5 triệu", 0}, {U"12/3", 0}, {U"X-Men", 0}, {U"Bài hát 3", 0}, {U"Phần thưởng", 0},
-        {U"Phần 2 của tôi", 0}, {U"Thứ 3 Ngày Tận Thế", 0}, {U"Chương 8", 0}};
+        {U"Phần 2 của tôi", 0}, {U"Thứ 3 Ngày Tận Thế", 0}, {U"Chương 8", 0},
+        {U"Chương 9:", 0}, {U"12", 0}, {U"IV", 0}, {U"Bảy", 0}, {U"Mười Hai", 0}, {U"Thư", 0}, {U"Ba mẹ", 0}, {U"MỞ ĐẦU", 0}};
     for (const auto& item : cases) {
         Chapter chapter;
         chapter.resource = "chapter.xhtml";
@@ -1050,9 +1051,9 @@ static void title_forms_test(const fs::path& font) {
         const auto wanted = item.name ? std::vector<std::size_t>{0, item.name} : std::vector<std::size_t>{0};
         if (starts != wanted) std::cerr << "Title form " << (&item - cases) << " starts lines at " << (starts.size() > 1 ? starts[1] : 0) << "\n";
         assert(starts == wanted);
-        // Only a number that stands alone above the name is flanked by dashes.
-        const bool number = item.name && item.title.find(U"Ch") == std::u32string::npos && item.title.find(U"CH") == std::u32string::npos &&
-                            item.title.find(U"Hồi") == std::u32string::npos;
+        // A number on a line of its own is flanked by dashes in every form; a title that only contains one is not.
+        const bool number = item.name || item.title == U"Chương 8" || item.title == U"Chương 9:" || item.title == U"12" ||
+                            item.title == U"IV" || item.title == U"Bảy" || item.title == U"Mười Hai";
         assert((page.number_dashes.px > 0) == number);
         if (!number) continue;
         graphics::Canvas canvas, without;
@@ -1131,6 +1132,74 @@ static void endnotes_test(const fs::path& root, const fs::path& fixtures, const 
         if (text.find("sa mạc Gobi có một maser") != std::string::npos) saved = text;
     }
     assert(!saved.empty());
+}
+
+struct Ink { int top = 1216, bottom = 0, number = 1216; };
+static Ink page_ink(const ReaderApp& app) {
+    Ink found;
+    for (int y = 0; y < 1216; ++y) for (int x = 0; x < 620; ++x) {
+        if (app.canvas().pixel(x, y) >= 8) continue;
+        if (y < 1172) { found.top = std::min(found.top, y); found.bottom = std::max(found.bottom, y); }
+        else found.number = std::min(found.number, y);
+    }
+    return found;
+}
+
+// Fork: a note is shown to its last word, however long it is and however many paragraphs it has.
+static void long_notes_test(const fs::path& root, const fs::path& fixtures, const fs::path& font) {
+    fs::create_directories(root / "Books"); fs::create_directories(root / "Fonts");
+    fs::copy_file(fixtures / "stream-long-notes.epub", root / "Books/a.epub");
+    fs::copy_file(font, root / "Fonts/LXGWWenKai-Regular.ttf");
+    {
+        FileStore store(root.string());
+        EpubDocument document;
+        std::string error;
+        assert(document.open((root / "Books/a.epub").string(), error));
+        Chapter chapter;
+        assert(load_content(store, document, 0, chapter, error, ChapterLoad::Reading, 0, {}));
+        bool stable = false;
+        prepare_embedded_fonts(store, document, chapter, stable, {});
+        const auto& texts = chapter_notes(chapter, true).texts;
+        assert(texts.size() == 2 && texts[0].size() > 3000 && texts[0].substr(texts[0].size() - 5) == U" Hết.");
+        assert(texts[1] == U"cổ: Đoạn đầu.\nĐoạn giữa.\nĐoạn cuối.");
+    }
+    write(root / "PicoPage/settings.toml", "schema_version = 1\n[system]\nlanguage = \"vi\"\nui_font = \"serif\"\n[onboarding]\ndone = true\n"
+          "[reader]\nfont = \"Fonts/LXGWWenKai-Regular.ttf\"\nfont_size_px = 25\nfullscreen_reading = true\npage_notes = true\noriginal_epub = false\n");
+    ReaderApp app(root.string()); Driver d{app};
+    assert(app.initialize()); d.present();
+    opened(app, "Books/a.epub"); d.present();
+    const auto page = app.canvas().pixels();
+    const auto anchor = app.saved_record()->anchor;
+    for (const bool keys : {false, true}) {
+        d.tap(342, 1150); d.present();  // the "read on" line at the page foot
+        std::vector<std::vector<std::uint8_t>> cards{app.canvas().pixels()};
+        assert(cards.front() != page);
+        const auto step = [&](bool forward) { if (keys) d.key(forward ? Input::K3 : Input::K1); else d.tap(forward ? 500 : 100, 600); d.present(); };
+        for (int i = 0; i < 20; ++i) {
+            step(true);
+            if (app.canvas().pixels() == page) break;
+            cards.push_back(app.canvas().pixels());
+            assert(cards.back() != cards[cards.size() - 2]);
+        }
+        assert(cards.size() >= 3 && app.canvas().pixels() == page && app.saved_record()->anchor == anchor);
+        d.tap(342, 1150); d.present(); step(true); step(false);
+        assert(app.canvas().pixels() == cards.front());
+        d.tap(342, 30); d.present();  // beside the card
+        assert(app.view() == View::Reading && app.canvas().pixels() == page);
+    }
+    // A full page of text keeps to the top and bottom margins; the page number does not move.
+    const auto second_page = [&](const char* margins) {
+        write(root / "PicoPage/settings.toml", std::string("schema_version = 1\n[system]\nlanguage = \"vi\"\nui_font = \"serif\"\n[onboarding]\ndone = true\n"
+              "[reader]\nfont = \"Fonts/LXGWWenKai-Regular.ttf\"\nfont_size_px = 25\nfullscreen_reading = true\npage_number = true\noriginal_epub = false\n") + margins);
+        fs::remove_all(root / "Books/a.epub.picopage");
+        ReaderApp reader(root.string()); Driver driver{reader};
+        assert(reader.initialize()); driver.present();
+        opened(reader, "Books/a.epub"); driver.present();
+        driver.key(Input::K3); driver.present();
+        return page_ink(reader);
+    };
+    const auto even = second_page(""), wide = second_page("margin_top_px = 48\nmargin_bottom_px = 64\n");
+    assert(even.bottom > 1172 - 60 && wide.top == even.top + 24 && wide.bottom <= 1172 - 40 && wide.bottom > 1172 - 100 && wide.number == even.number);
 }
 
 // Fork: the words a footnote sign belongs to. One word is taken when the note does not tell (user's choice).
@@ -1390,11 +1459,33 @@ static void typography_sheet_controls_test(const fs::path& root, const fs::path&
     assert(app.view() == View::Reading && store.load_settings(book).settings.book_opening);
     open_sheet(); first_page();
     for (int i = 0; i < 2; ++i) { d.tap(next_page_x, pager_y); settle(); }
-    d.tap(620, 835); settle();   // full screen on: the page number row appears below it
-    d.tap(620, 915); settle();
+    d.tap(620, 995); settle();   // full screen on: the page number row appears on the last page
+    d.tap(next_page_x, pager_y); settle();
+    d.tap(620, 675); settle();
     d.tap(apply_x, apply_y); settle();
     assert(app.view() == View::Reading && store.load_settings(book).settings.fullscreen_reading &&
            store.load_settings(book).settings.page_number);
+    // The top and bottom margins move the text; the page number stays at the edge.
+    const auto ink = [&] { return page_ink(app); };
+    const auto even = ink();
+    open_sheet(); first_page();
+    d.tap(next_page_x, pager_y); settle();
+    for (int i = 0; i < 5; ++i) { d.tap(620, 915); settle(); }
+    for (int i = 0; i < 8; ++i) { d.tap(620, 995); settle(); }
+    d.tap(456, 995); settle();
+    d.tap(apply_x, apply_y); settle();
+    const auto wide = ink();
+    const auto margins = store.load_settings(book).settings;
+    assert(app.view() == View::Reading && margins.margin_top_px == 48 && margins.margin_bottom_px == 64);
+    // A chapter opening also starts a fifth of the text height down, and that height is 64 px less.
+    assert(wide.top == even.top + 24 - (1148 / 5 - 1084 / 5) && wide.number == even.number);
+    open_sheet(); first_page();
+    d.tap(next_page_x, pager_y); settle();
+    for (int i = 0; i < 12; ++i) { d.tap(456, 915); settle(); d.tap(456, 995); settle(); }
+    d.tap(620, 915); settle(); d.tap(620, 915); settle();
+    d.tap(apply_x, apply_y); settle();
+    assert(store.load_settings(book).settings.margin_top_px == 24 && store.load_settings(book).settings.margin_bottom_px == 24);
+    assert(ink().top == even.top && ink().bottom == even.bottom);
     // The bundled reading font never touches the card, and a damaged copy left there by 0.18.0 is ignored.
     const auto bundled = root / "Fonts/VollkornBook-Regular.ttf";
     assert(!fs::exists(bundled));
@@ -1449,6 +1540,7 @@ void run_app_typography_suite(const Context& ctx) {
     title_forms_test(ctx.font);
     endnotes_test(card / "Endnotes", fixtures, ctx.font);
     note_term_test();
+    long_notes_test(card / "LongNotes", fixtures, ctx.font);
     book_titles_test(card / "BookTitles", fixtures, ctx.font);
     battery_fill_test(card / "BatteryFill", fixtures, ctx.font);
     dotted_label_test();

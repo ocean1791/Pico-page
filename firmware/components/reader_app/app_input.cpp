@@ -687,13 +687,19 @@ void ReaderApp::Impl::control(int id, PageTurnOrigin turn_origin) {
         if (id == TypoNext) ++typography_page;
         draw_typography(); overlay(); return;
     }
-    if (id >= TypoPresetCompact && id <= PageNumberToggle) {
+    if (id >= TypoPresetCompact && id <= MarginBottomMore) {
         // Fork: these ids sit above WifiConnect, so they must be handled before the open-ended range checks below.
         if (view != View::Typography || font_picker_open) return;
         if (id == HeadingFontChoice) open_heading_picker();
         else if (id == BookOpeningToggle || id == PageNumberToggle) {
             auto& value = id == BookOpeningToggle ? draft.book_opening : draft.page_number;
             value = !value;
+            reset_overrides = false;
+        } else if (id >= MarginTopLess) {
+            const bool top = id == MarginTopLess || id == MarginTopMore;
+            auto& margin = top ? draft.margin_top_px : draft.margin_bottom_px;
+            margin = step_reader_margin_y(margin, id == MarginTopMore || id == MarginBottomMore ? 1 : -1,
+                                          top ? kReaderMarginTopMinPx : kReaderMarginBottomMinPx);
             reset_overrides = false;
         } else {
             apply_preset(draft, kTypoPresets[static_cast<std::size_t>(id - TypoPresetCompact)]);
@@ -1514,8 +1520,7 @@ void ReaderApp::Impl::input(const AppInput &input) {
         return;
     }
     if (note_popup) {
-        // Fork (B3): the note card closes on any tap or key.
-        if (accepted && !display.busy()) close_note_popup(true);
+        if (accepted && !display.busy()) note_popup_input(input);
         return;
     }
     if (input.event.input == Input::PullDown) {

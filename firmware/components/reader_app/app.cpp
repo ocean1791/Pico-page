@@ -89,6 +89,7 @@ void ReaderApp::Impl::apply_typography() {
         effective.font_size_px != settings.font_size_px ||
         effective.line_height != settings.line_height ||
         effective.margin_x_px != settings.margin_x_px ||
+        effective.margin_top_px != settings.margin_top_px || effective.margin_bottom_px != settings.margin_bottom_px ||
         effective.paragraph_gap_lines != settings.paragraph_gap_lines ||
         effective.indent_chars != settings.indent_chars;
     settings = effective;

@@ -1563,7 +1563,7 @@ namespace {
 /** Fork: longer and heavier than a typed hyphen, round at both ends, centred on the height of the digits. */
 void draw_number_dashes(Canvas& canvas, const Page::NumberDashes& number, std::uint8_t gray) {
     const float radius = std::max(1.25F, number.px * .055F), length = number.px * .6F, gap = number.px * .42F;
-    const float middle = number.baseline - number.px * .32F;
+    const float middle = number.baseline - number.font_px * .32F;
     for (const float left : {number.left - gap - length, number.right + gap}) {
         const float from = left + radius, to = left + length - radius;
         for (int y = static_cast<int>(middle - radius) - 1; y <= static_cast<int>(middle + radius) + 1; ++y)

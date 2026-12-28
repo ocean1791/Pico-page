@@ -555,39 +555,94 @@ bool ReaderApp::Impl::render_notes(const graphics::Page& planned, const graphics
     return true;
 }
 
-bool ReaderApp::Impl::open_note_popup(std::size_t link) {
+const std::u32string* ReaderApp::Impl::note_text(std::size_t link) const {
     const auto& marks = chapter.notes;
     const auto ref = std::find(marks.refs.begin(), marks.refs.end(), static_cast<std::uint32_t>(link));
-    if (!marks.ready || !marks.enabled || ref == marks.refs.end() || display.busy()) return false;
-    const auto& note = marks.texts[static_cast<std::size_t>(ref - marks.refs.begin())];
-    note_return_canvas = canvas;
-    note_popup = true;
-    fade_canvas();
-    constexpr int card_x = 40, card_w = 604, pad = 36, inner_w = card_w - 2 * pad;
+    if (!marks.ready || !marks.enabled || ref == marks.refs.end()) return nullptr;
+    return &marks.texts[static_cast<std::size_t>(ref - marks.refs.begin())];
+}
+
+graphics::Page ReaderApp::Impl::lay_note_card(const std::u32string& note, std::size_t start, bool collect) {
     const int size = std::max(22, std::min(34, settings.font_size_px * 4 / 5));
     graphics::LayoutSpec spec;
-    spec.left = card_x + pad;
-    spec.width = inner_w;
+    spec.left = note_card_x + note_card_pad;
+    spec.width = note_card_width - 2 * note_card_pad;
     spec.font_px = size;
     spec.line_height = size * 3 / 2;
     spec.indent_chars = 0;
+    spec.paragraph_gap = size / 2;
     spec.justify = settings.justify;
     spec.top = 0;
-    spec.height = 1216 - 2 * 96 - 2 * pad - 72;
+    spec.height = 1216 - 2 * 96 - 2 * note_card_pad - 72;
     const graphics::StyledLayout italic{0, 0, spec.justify ? graphics::TextAlign::Justify : graphics::TextAlign::Start,
         [&](std::size_t) { return graphics::GlyphStyle{size, spec.line_height, false, true}; }};
-    auto laid = graphics::layout_page(body, note, 0, spec, true, {}, &italic);
-    const int text_h = laid.error.empty() ? laid.next_top : 0;
-    const int height = pad + text_h + 24 + 40 + pad;
-    const int top = std::max(96, (1216 - height) / 2);
-    canvas.fill_rect(card_x, top, card_w, height, 15);
-    rounded_rect(card_x, top, card_w, height, 28, 2, picco() ? kPiccoEdge : 1, false);
-    for (auto& glyph : laid.glyphs) glyph.baseline += top + pad;
+    return graphics::layout_page(body, note, start, spec, collect, {}, &italic);
+}
+
+bool ReaderApp::Impl::open_note_popup(std::size_t link) {
+    const auto* note = note_text(link);
+    if (!note || display.busy()) return false;
+    // A note longer than one card is read card by card, all of one height so that nothing jumps.
+    constexpr std::size_t longest = 64;
+    note_popup_pages = {0};
+    int text_height = 0;
+    while (note_popup_pages.size() < longest) {
+        const auto laid = lay_note_card(*note, note_popup_pages.back(), false);
+        if (!laid.error.empty() || laid.end <= note_popup_pages.back()) break;
+        text_height = std::max(text_height, laid.next_top);
+        auto next = laid.end;
+        while (next < note->size() && ((*note)[next] == U' ' || (*note)[next] == U'\n')) ++next;
+        if (next >= note->size()) break;
+        note_popup_pages.push_back(next);
+    }
+    note_popup_height = note_card_pad + text_height + 24 + 40 + note_card_pad;
+    note_popup_top = std::max(96, (1216 - note_popup_height) / 2);
+    note_popup_link = link;
+    note_popup_page = 0;
+    note_return_canvas = canvas;
+    note_popup = true;
+    fade_canvas();
+    return draw_note_card();
+}
+
+bool ReaderApp::Impl::draw_note_card() {
+    const auto* note = note_text(note_popup_link);
+    if (!note || note_popup_page >= note_popup_pages.size()) { close_note_popup(true); return false; }
+    const int top = note_popup_top, height = note_popup_height;
+    canvas.fill_rect(note_card_x, top, note_card_width, height, 15);
+    rounded_rect(note_card_x, top, note_card_width, height, 28, 2, picco() ? kPiccoEdge : 1, false);
+    auto laid = lay_note_card(*note, note_popup_pages[note_popup_page], true);
+    for (auto& glyph : laid.glyphs) glyph.baseline += top + note_card_pad;
     graphics::render_page(canvas, body, laid, 1);
-    if (laid.end < note.size()) text("…", card_x + pad, top + pad + text_h - 8, size, inner_w, 3);
-    center(tr("点按任意处关闭"), card_x, top + height - pad - 32, card_w, 20, 5);
+    const int foot = top + height - note_card_pad - 22;
+    const auto count = note_popup_pages.size();
+    if (count == 1) center(tr("点按任意处关闭"), note_card_x, top_for_middle(ui, 20, foot), note_card_width, 20, 5);
+    else {
+        constexpr int inset = note_card_pad + 12;
+        ui_icon(dictionary_icons::kPreviousPage, note_card_x + inset, foot, note_popup_page ? 1 : 10, dictionary_icons::kSize);
+        ui_icon(dictionary_icons::kNextPage, note_card_x + note_card_width - inset, foot, note_popup_page + 1 < count ? 1 : 10, dictionary_icons::kSize);
+        center(std::to_string(note_popup_page + 1) + "/" + std::to_string(count) + " · " + tr("点按外侧关闭"),
+               note_card_x + 80, top_for_middle(ui, 20, foot), note_card_width - 160, 20, 3);
+    }
     display.present({{kNotePopupFrame, 0, 0, ++ui_sequence}, {}, FramePurpose::Overlay, RefreshIntent::Content});
     return true;
+}
+
+/** Fork: on a long note, taps on the card and the page keys leaf through it; a tap beside it closes it. */
+void ReaderApp::Impl::note_popup_input(const AppInput& input) {
+    auto action = Action::Close;
+    if (note_popup_pages.size() > 1) {
+        if (input.touch) {
+            const bool inside = input.x >= note_card_x && input.x < note_card_x + note_card_width &&
+                                input.y >= note_popup_top && input.y < note_popup_top + note_popup_height;
+            if (inside) action = input.x < 205 ? Action::PreviousPage : Action::NextPage;
+        } else action = map_input(context(), input.event.input);
+    }
+    if (action == Action::NextPage && note_popup_page + 1 < note_popup_pages.size()) ++note_popup_page;
+    else if (action == Action::PreviousPage && note_popup_page) --note_popup_page;
+    else if (action == Action::PreviousPage) return;
+    else { close_note_popup(true); return; }
+    draw_note_card();
 }
 
 void ReaderApp::Impl::close_note_popup(bool present) {

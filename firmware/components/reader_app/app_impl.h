@@ -227,7 +227,8 @@ enum Control {
     HighlightDeleteBase = 59500,
     QuickWifi = 60000, QuickHome, QuickSleep, QuickRefresh, QuickPower, QuickMore, QuickClose,
     // Fork (0.17): typography presets and chapter-title font. Kept in their own range: ids below EntryBase are full.
-    TypoPresetCompact = 60100, TypoPresetBalanced, TypoPresetAiry, HeadingFontChoice, BookOpeningToggle, PageNumberToggle
+    TypoPresetCompact = 60100, TypoPresetBalanced, TypoPresetAiry, HeadingFontChoice, BookOpeningToggle, PageNumberToggle,
+    MarginTopLess, MarginTopMore, MarginBottomLess, MarginBottomMore
 };
 static_assert(ContentsBookmarks < EntryBase);
 // Every unnumbered control must stay below EntryBase, or a tap on it opens a library entry instead.
@@ -2051,6 +2052,7 @@ struct ReaderApp::Impl final : DisplayBackend {
             draft.original_weight_adjustment != applied.original_weight_adjustment || draft.justify != applied.justify ||
             draft.fullscreen_reading != applied.fullscreen_reading || draft.page_notes != applied.page_notes || draft.book_opening != applied.book_opening || draft.page_number != applied.page_number || draft.heading_font != applied.heading_font || draft.font != applied.font || draft.font_weight != applied.font_weight || draft.font_size_px != applied.font_size_px ||
             draft.line_height != applied.line_height || draft.margin_x_px != applied.margin_x_px ||
+            draft.margin_top_px != applied.margin_top_px || draft.margin_bottom_px != applied.margin_bottom_px ||
             draft.paragraph_gap_lines != applied.paragraph_gap_lines || draft.indent_chars != applied.indent_chars;
     }
     /** Fork: chapter text as the page shows it, without the footnote signs it hides. */
@@ -2273,14 +2275,17 @@ struct ReaderApp::Impl final : DisplayBackend {
         deferred = std::move(work);
         overlay();
     }
-    int page_bookmark_height() const { return settings.fullscreen_reading ? fullscreen_margin_y_px - 2 : 44; }
+    int page_bookmark_height() const { return settings.fullscreen_reading ? std::min(fullscreen_margin_y_px, settings.margin_top_px) - 2 : 44; }
     int reading_touch_bottom() const { return settings.fullscreen_reading ? 1216 : footer_top; }
     int reading_status_top() const { return settings.fullscreen_reading ? fullscreen_status_top(settings) : footer_top; }
     static int fullscreen_status_top(const ReaderSettings& cfg) { return fullscreen_notice_top - (cfg.page_number ? fullscreen_number_px : 0); }
-    static int reading_top(const ReaderSettings& cfg) { return cfg.fullscreen_reading ? fullscreen_margin_y_px : 64; }
+    static int reading_top(const ReaderSettings& cfg) { return cfg.fullscreen_reading ? cfg.margin_top_px : 64 + std::max(0, cfg.margin_top_px - fullscreen_margin_y_px); }
+    /** Fork: a wider bottom margin lifts the text; the page number and the status line stay at the edge. */
+    static int reading_bottom(const ReaderSettings& cfg) {
+        return (cfg.fullscreen_reading ? fullscreen_status_top(cfg) - 2 : footer_top) - std::max(0, cfg.margin_bottom_px - fullscreen_margin_y_px);
+    }
     graphics::LayoutSpec reading_layout(const ReaderSettings& cfg, bool return_bar = false) {
-        const int bottom = cfg.fullscreen_reading ? fullscreen_status_top(cfg) - 2 : footer_top;
-        auto spec = layout(cfg, return_bar ? 144 : reading_top(cfg), bottom);
+        auto spec = layout(cfg, return_bar ? std::max(144, reading_top(cfg)) : reading_top(cfg), reading_bottom(cfg));
         spec.bleed_to_screen_top = cfg.fullscreen_reading && !return_bar;
         spec.hanging_punctuation = true;  // Fork (B3): drawing only, page breaks are unchanged.
         spec.opening_drop = spec.height / 5;  // Fork (B1): fixed here, so notes that shorten a page do not move its title.
@@ -2749,8 +2754,9 @@ struct ReaderApp::Impl final : DisplayBackend {
         pages_name = page_index_cache_name();
         // Fork v10: book-style chapter openings and flush paragraphs. v11: chapter labels stay with their title.
         // v12: centred scene breaks. v13: chapter numbers split from names in more forms. v14: notes that end in a back-link, notes on words.
+        // v15: footnote signs give way to bold words. v16: notes of several paragraphs.
         const auto revision = spec.original_epub ? ":original-pagination-v11\n" :
-            txt_name(book_path) ? ":txt-pagination-v8\n" : ":pagination-v15\n";
+            txt_name(book_path) ? ":txt-pagination-v8\n" : ":pagination-v16\n";
         pages_header = std::string(kPageIndexSignature) + revision_for(book_path, document.metadata()) + revision + book_path + "\n" + font_file + "\n" + geometry +
             document.metadata().book_id + "\n" + font_identity + "\n";
         if (spec.justify) pages_header += "justify\n";
@@ -2968,6 +2974,14 @@ struct ReaderApp::Impl final : DisplayBackend {
     bool render_notes(const graphics::Page& planned, const graphics::LayoutSpec& spec);
     static constexpr const char* kNotePopupFrame = "note-popup";
     bool note_popup = false;
+    std::size_t note_popup_link = 0, note_popup_page = 0;
+    std::vector<std::size_t> note_popup_pages;  // Where each card of the open note starts.
+    int note_popup_top = 0, note_popup_height = 0;
+    static constexpr int note_card_x = 40, note_card_width = 604, note_card_pad = 36;
+    const std::u32string* note_text(std::size_t link) const;
+    graphics::Page lay_note_card(const std::u32string& note, std::size_t start, bool collect);
+    bool draw_note_card();
+    void note_popup_input(const AppInput& input);
     std::optional<graphics::Canvas> note_return_canvas;
     bool open_note_popup(std::size_t link);
     void close_note_popup(bool present);

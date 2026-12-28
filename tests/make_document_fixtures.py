@@ -631,6 +631,17 @@ def generate(directory: Path) -> None:
         '<aside id="fn:J\u00fct1"><p>Khuếch đại vi sóng. <a href="chapter1.xhtml#fnref:J%C3%BCt1">\u21a9</a></p></aside>' +
         '<aside id="fn:plain"><p>Không có đường quay lại.</p></aside></body></html>')
     write_fixture(directory / "stream-endnotes.epub", noted)
+    # Fork: notes longer than one card: a single paragraph, and three paragraphs closed by one back-link.
+    long_notes = dict(noted)
+    prose = " ".join(f"Câu số {i} của ghi chú dài này kể tiếp câu chuyện về sa mạc." for i in range(1, 61))
+    filler = "".join(f"<p>Đoạn {i} của chương này có vài câu để trang sách đầy lên, rồi dừng lại ở đây cho gọn.</p>" for i in range(1, 40))
+    long_notes["EPUB/chapter1.xhtml"] = ('<html xmlns="http://www.w3.org/1999/xhtml"><body><p>Trên sa mạc Gobi' +
+        '<a href="chapter3.xhtml#fn:Gobi1" id="fnref:Gobi1">*</a> có một giếng cổ<a href="chapter3.xhtml#fn:Well1" id="fnref:Well1">*</a> rất sâu.</p>' + filler + '</body></html>')
+    long_notes["EPUB/chapter3.xhtml"] = ('<html xmlns="http://www.w3.org/1999/xhtml"><body>' +
+        '<aside id="fn:Gobi1"><p>' + prose + ' Hết. <a href="chapter1.xhtml#fnref:Gobi1">\u21a9</a></p></aside>' +
+        '<aside id="fn:Well1"><p>Đoạn đầu.</p><p>Đoạn giữa.</p><p>Đoạn cuối. <a href="chapter1.xhtml#fnref:Well1">\u21a9</a></p></aside>' +
+        '<p>Ngoài ghi chú.</p></body></html>')
+    write_fixture(directory / "stream-long-notes.epub", long_notes)
     for name, title in (("titled-accents", "  Sét Hòn -\n Tử Thần "), ("titled-marks", "Se\u0301t Ho\u0300n - Tu\u031b\u0309 Tha\u0302\u0300n"),
                         ("titled-plain", "Set Hon"), ("titled-other", "Tam Thể")):
         titled = fixture_entries()

@@ -73,7 +73,7 @@ std::size_t visible_offset(const Chapter& source, std::size_t start, bool author
 // target is named and back-linked like a note. Notes in the same chapter leave the text flow; notes in another
 // file (notes.xhtml) are read once per book.
 constexpr std::size_t kNoteStoreBytes = 384 * 1024;
-constexpr std::size_t kNoteTextLimit = 2400;
+constexpr std::size_t kNoteTextLimit = 16000;
 struct NoteStore {
     std::mutex mutex;
     std::string book;
@@ -136,7 +136,48 @@ bool closing_back_link(const Chapter& source, const DocumentLink& link) {
     return std::none_of(source.text.begin() + link.begin, source.text.begin() + link.end, [](char32_t c) {
         return (c >= U'0' && c <= U'9') || (c >= U'A' && c <= U'Z') || (c >= U'a' && c <= U'z') || (c >= 0xc0 && c < 0x2000) || c >= 0x3040; });
 }
-/** Text of the paragraph that a fragment starts, without the back-link before or after it. Empty when it is no note. */
+bool closes_note(const Chapter& source, const DocumentLink& link, std::uint32_t note) {
+    if (!closing_back_link(source, link)) return false;
+    if (link.resource != source.resource || link.fragment.find("ref") != std::string::npos) return true;
+    return std::any_of(source.fragments.begin(), source.fragments.end(),
+        [&](const auto& fragment) { return fragment.offset < note && fragment.id == link.fragment; });
+}
+/** The last paragraph of a note that starts in `first`: up to the paragraph its back-link closes, or up to the next
+ *  numbered note. `first` itself when nothing shows that the note goes on. */
+std::vector<TextBlock>::const_iterator note_end(const Chapter& source, std::vector<TextBlock>::const_iterator first,
+                                                bool numbered, std::uint32_t& text_end) {
+    constexpr int longest = 60;
+    auto block = first;
+    for (int i = 0; i < longest && ++block != source.blocks.end(); ++i) {
+        if (block->kind != BlockKind::Paragraph && block->kind != BlockKind::ListItem) break;
+        const auto end = std::min<std::uint32_t>(block->end, static_cast<std::uint32_t>(source.text.size()));
+        const auto link = std::lower_bound(source.links.begin(), source.links.end(), block->begin,
+            [](const DocumentLink& item, std::uint32_t at) { return item.begin < at; });
+        const auto fragment = std::lower_bound(source.fragments.begin(), source.fragments.end(), block->begin,
+            [](const auto& item, std::uint32_t at) { return item.offset < at; });
+        const bool named = fragment != source.fragments.end() && fragment->offset <= block->begin + 2;
+        const bool next_note = link != source.links.end() && link->begin <= block->begin + 1 && link->end <= end && closes_note(source, *link, first->begin);
+        if (named || next_note) {
+            if (!numbered || !next_note) break;
+            const auto last = std::prev(block);
+            text_end = last->end;
+            return last;
+        }
+        if (numbered) continue;
+        auto last_scalar = end;
+        while (last_scalar > block->begin && blank(source.text[last_scalar - 1])) --last_scalar;
+        const auto after = std::lower_bound(link, source.links.end(), last_scalar,
+            [](const DocumentLink& item, std::uint32_t at) { return item.begin < at; });
+        if (after == source.links.begin()) continue;
+        const auto& closing = *std::prev(after);
+        if (closing.begin > block->begin && closing.end >= last_scalar && closes_note(source, closing, first->begin)) {
+            text_end = closing.begin;
+            return block;
+        }
+    }
+    return first;
+}
+/** Text of the note that a fragment starts, without the back-link before or after it. Empty when it is no note. */
 std::u32string note_body(const Chapter& source, std::uint32_t offset, std::uint32_t& block_begin,
                          std::uint32_t& block_end, bool& back_link) {
     back_link = false;
@@ -158,18 +199,35 @@ std::u32string note_body(const Chapter& source, std::uint32_t offset, std::uint3
     while (text_end > begin && blank(source.text[text_end - 1])) --text_end;
     const auto after = std::lower_bound(link, source.links.end(), text_end,
         [](const DocumentLink& item, std::uint32_t at) { return item.begin < at; });
+    bool closed = false;
     if (after != source.links.begin()) {
         const auto& last = *std::prev(after);
-        if (last.begin > begin && last.end >= text_end && closing_back_link(source, last)) { back_link = true; text_end = last.begin; }
+        if (last.begin > begin && last.end >= text_end && closing_back_link(source, last)) { back_link = closed = true; text_end = last.begin; }
+    }
+    auto last = block;
+    if (!closed) {
+        auto whole_end = text_end;
+        last = note_end(source, block, back_link, whole_end);
+        if (last != block) {
+            back_link = true;
+            text_end = std::min<std::uint32_t>(whole_end, static_cast<std::uint32_t>(source.text.size()));
+            block_end = std::min<std::uint32_t>(last->end, static_cast<std::uint32_t>(source.text.size()));
+        }
     }
     std::u32string text;
-    for (auto i = begin; i < text_end && text.size() < kNoteTextLimit; ++i) {
-        const auto c = source.text[i];
-        if (c == 0xfffc) continue;
-        if (blank(c)) { if (!text.empty() && text.back() != U' ') text += U' '; }
-        else text += c;
+    const auto trim = [&] { while (!text.empty() && blank(text.back())) text.pop_back(); };
+    for (auto paragraph = block; ; ++paragraph) {
+        const auto stop_at = std::min(text_end, paragraph->end);
+        if (!text.empty()) { trim(); text += U'\n'; }
+        for (auto i = std::max(begin, paragraph->begin); i < stop_at && text.size() < kNoteTextLimit; ++i) {
+            const auto c = source.text[i];
+            if (c == 0xfffc) continue;
+            if (blank(c)) { if (!text.empty() && !blank(text.back())) text += U' '; }
+            else text += c;
+        }
+        if (paragraph == last) break;
     }
-    while (!text.empty() && text.back() == U' ') text.pop_back();
+    trim();
     return text;
 }
 std::u32string compose_note(const std::u32string& marker, std::u32string body) {
@@ -804,6 +862,19 @@ ChapterLabel chapter_label(const std::u32string& text, const TextBlock& block, b
     }
     if (!label.end) {
         if (!allow_bare) return {};
+        // Fork: a title that is nothing but a number in words, "Bảy" or "Mười Hai". Accents count: "Thư" is no number.
+        static constexpr std::u32string_view spelt[] = {U"MỘT", U"HAI", U"BA", U"BỐN", U"NĂM", U"SÁU", U"BẢY", U"TÁM", U"CHÍN", U"MƯỜI", U"MƯƠI",
+            U"MỐT", U"TƯ", U"LĂM", U"ONE", U"TWO", U"THREE", U"FOUR", U"FIVE", U"SIX", U"SEVEN", U"EIGHT", U"NINE", U"TEN", U"ELEVEN", U"TWELVE"};
+        std::size_t last = 0;
+        for (auto at = i; at < end;) {
+            std::u32string upper;
+            auto stop = at;
+            for (; stop < end && letter(text[stop]) && upper.size() <= kWordScalars; ++stop) upper += upper_latin(text[stop]);
+            if (std::find(std::begin(spelt), std::end(spelt), upper) == std::end(spelt)) { last = 0; break; }
+            last = at = stop;
+            while (at < end && (title_space(text[at]) || title_separator(text[at]))) ++at;
+        }
+        if (last) { label.end = last; return label; }
         label.end = number_end(i, true, spelled);
         label.bare = true;
         if (!label.end) return {};
@@ -1026,9 +1097,24 @@ graphics::Page plan_page_rows(graphics::Font& font, const Chapter& source, std::
             if (page.end == page.start) page.error = "A text line does not fit the page";
             break;
         }
-        if (light == Light::Label && parsed.bare && section.lines.size() == 1 && !section.glyphs.empty())
-            page.number_dashes = {section.glyphs.front().x, section.glyphs.back().x + section.glyphs.back().advance,
-                                  section.glyphs.front().baseline, part.font_px};
+        // Fork: a chapter number on a line of its own stands between two dashes, whatever its form: "4", "IV", "CHƯƠNG 4".
+        const auto digit_at = [&](std::size_t at) { return source.text[at] >= U'0' && source.text[at] <= U'9'; };
+        const bool year = parsed.bare && parsed.end >= block->begin + 4 && digit_at(parsed.end - 1) && digit_at(parsed.end - 4);  // "1984"
+        if (light != Light::None && parsed.end && !year && (light == Light::Label || !parsed.title) && section.lines.size() == 1) {
+            auto& glyphs = section.glyphs;
+            int dropped = 0;
+            while (glyphs.size() > 1 && (title_separator(glyphs.back().scalar) || title_space(glyphs.back().scalar))) {
+                dropped += glyphs.back().advance;
+                glyphs.pop_back();
+            }
+            for (auto& glyph : glyphs) glyph.x += dropped / 2;
+            if (!glyphs.empty()) {
+                const int px = std::min(part.font_px, spec.font_px * 6 / 5), room = px * 11 / 10;
+                const int left = glyphs.front().x, right = glyphs.back().x + glyphs.back().advance;
+                if (left - room >= spec.left && right + room <= spec.left + spec.width)
+                    page.number_dashes = {left, right, glyphs.front().baseline, px, part.font_px};
+            }
+        }
         const bool complete = section.end == section_end;
         // Fork: more air below the whole title group than between its lines.
         const bool group_end = centered && !scene && !label && !followed;

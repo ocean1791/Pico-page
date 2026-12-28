@@ -133,7 +133,7 @@ ReaderApp::Impl::Folio ReaderApp::Impl::folio() const {
         // Nothing measured yet: a full page of Latin or CJK text at this size, with its markup.
         const int size = std::max(1, settings.font_size_px);
         const int columns = std::max(1, (684 - 2 * settings.margin_x_px) * 2 / size);
-        const int rows = std::max(1, static_cast<int>((footer_top - reading_top(settings)) / (size * std::max(1.0, static_cast<double>(settings.line_height)))));
+        const int rows = std::max(1, static_cast<int>((reading_bottom(settings) - reading_top(settings)) / (size * std::max(1.0, static_cast<double>(settings.line_height)))));
         counted_pages = 1; counted_bytes = static_cast<std::uint64_t>(columns) * rows * 11 / 10;
     }
     const auto estimate = [&](std::uint64_t bytes) { return (bytes * counted_pages + counted_bytes / 2) / std::max<std::uint64_t>(1, counted_bytes); };
