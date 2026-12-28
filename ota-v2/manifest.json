@@ -1,20 +1,20 @@
 {
   "manifest": 2,
   "board": "read_pico",
-  "version": "0.18.4",
-  "published_at": "2026-12-27",
-  "url": "https://raw.githubusercontent.com/ocean1791/Pico-page/ota/ota-v2/pico-page-0.18.4-read_pico-release.bin",
-  "size": 5030384,
-  "sha256": "514b1810f62b68b2f37d79e0e226411d1bca04644989544fd16eebd1ce06a98d",
+  "version": "0.18.5",
+  "published_at": "2026-12-28",
+  "url": "https://raw.githubusercontent.com/ocean1791/Pico-page/ota/ota-v2/pico-page-0.18.5-read_pico-release.bin",
+  "size": 5036992,
+  "sha256": "a25501752fc8d49877ec785477f453947a22b024baa988988150929ea75ddbac",
   "data_schema": {
     "progress": 2,
     "config": 1
   },
-  "notes": "**ocean1791 0.18.4**\n\n- The * after a word with a footnote is gone; the word is set in bold instead. Tap the bold word to open its note. When the whole term cannot be worked out, the one word before the * is bold.\n- Reading bars: the dot screen stays inside the edge line and runs right up to the letters.\n- Adjustment sheet: tap the page above it to close it; the Close label is gone and Reset takes the right edge. Closing before applying drops the changes.\n- Round buttons, switches and rows are drawn smoother and share one margin.\n- Page numbers are counted once more for each book.\n",
+  "notes": "**ocean1791 0.18.5**\n\n- Long footnotes can be read to the end: the note card has pages. Tap its right side for the next page, its left side to go back, beside it to close. Notes of several paragraphs are shown in full.\n- Every form of chapter number stands between two dashes: \"Chapter 4\", \"Part 1\", \"IV\", \"12\".\n- The Aa sheet has separate top and bottom margins. The page number stays at the bottom edge.\n- Page numbers are counted once more for each book.\n",
   "layout": "ota7",
   "notes_i18n": {
-    "zh-Hant": "**ocean1791 0.18.4**\n\n- The * after a word with a footnote is gone; the word is set in bold instead. Tap the bold word to open its note. When the whole term cannot be worked out, the one word before the * is bold.\n- Reading bars: the dot screen stays inside the edge line and runs right up to the letters.\n- Adjustment sheet: tap the page above it to close it; the Close label is gone and Reset takes the right edge. Closing before applying drops the changes.\n- Round buttons, switches and rows are drawn smoother and share one margin.\n- Page numbers are counted once more for each book.\n",
-    "en": "**ocean1791 0.18.4**\n\n- The * after a word with a footnote is gone; the word is set in bold instead. Tap the bold word to open its note. When the whole term cannot be worked out, the one word before the * is bold.\n- Reading bars: the dot screen stays inside the edge line and runs right up to the letters.\n- Adjustment sheet: tap the page above it to close it; the Close label is gone and Reset takes the right edge. Closing before applying drops the changes.\n- Round buttons, switches and rows are drawn smoother and share one margin.\n- Page numbers are counted once more for each book.\n",
-    "vi": "**ocean1791 0.18.4**\n\n- Bỏ dấu * sau từ có ghi chú; từ đó được tô đậm. Chạm vào từ in đậm để mở ghi chú. Không xác định được cả cụm thì tô đậm một từ đứng trước dấu *.\n- Thanh công cụ khi đọc: nền chấm nằm gọn trong đường kẻ và liền mạch quanh chữ.\n- Bảng tùy chỉnh: chạm vào trang sách phía trên để đóng, bỏ nút \"Đóng\"; \"Đặt lại\" nằm ở góc phải. Đóng bảng khi chưa áp dụng sẽ bỏ các thay đổi.\n- Nút tròn, công tắc và các hàng được vẽ lại mịn hơn, thẳng lề.\n- Sách được đếm lại số trang một lần.\n"
+    "zh-Hant": "**ocean1791 0.18.5**\n\n- Long footnotes can be read to the end: the note card has pages. Tap its right side for the next page, its left side to go back, beside it to close. Notes of several paragraphs are shown in full.\n- Every form of chapter number stands between two dashes: \"Chapter 4\", \"Part 1\", \"IV\", \"12\".\n- The Aa sheet has separate top and bottom margins. The page number stays at the bottom edge.\n- Page numbers are counted once more for each book.\n",
+    "en": "**ocean1791 0.18.5**\n\n- Long footnotes can be read to the end: the note card has pages. Tap its right side for the next page, its left side to go back, beside it to close. Notes of several paragraphs are shown in full.\n- Every form of chapter number stands between two dashes: \"Chapter 4\", \"Part 1\", \"IV\", \"12\".\n- The Aa sheet has separate top and bottom margins. The page number stays at the bottom edge.\n- Page numbers are counted once more for each book.\n",
+    "vi": "**ocean1791 0.18.5**\n\n- Ghi chú dài đọc được đến hết: thẻ ghi chú chia thành nhiều trang. Chạm bên phải thẻ để sang trang, bên trái để lùi, ra ngoài để đóng. Ghi chú gồm nhiều đoạn cũng hiện đủ.\n- Mọi kiểu đánh số chương đều có hai vạch hai bên: \"Chương 4\", \"Phần 1\", \"IV\", \"Hồi thứ ba\", \"12\".\n- Bảng Aa có thêm \"Lề trên\" và \"Lề dưới\". Số trang vẫn nằm sát mép dưới.\n- Sách được đếm lại số trang một lần.\n"
   }
 }
