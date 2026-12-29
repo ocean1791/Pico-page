@@ -1,20 +1,20 @@
 {
   "manifest": 2,
   "board": "read_pico",
-  "version": "0.18.6",
+  "version": "0.18.7",
   "published_at": "2026-12-29",
-  "url": "https://raw.githubusercontent.com/ocean1791/Pico-page/ota/ota-v2/pico-page-0.18.6-read_pico-release.bin",
-  "size": 5039200,
-  "sha256": "4f19fb4b5235cc2ae94a8e914013eb685c2abe43d7f2e6a886ae8e929e843b97",
+  "url": "https://raw.githubusercontent.com/ocean1791/Pico-page/ota/ota-v2/pico-page-0.18.7-read_pico-release.bin",
+  "size": 5344560,
+  "sha256": "bc428dd9161f869d5558ae12eaba4d5d7be1b1ecc8aeeda5865f01380a4f4e82",
   "data_schema": {
     "progress": 2,
     "config": 1
   },
-  "notes": "**ocean1791 0.18.6**\n\n- Numbered footnotes (2, [2], (2)) work like those marked *: the number after the word is gone and the word is set in bold. Tap the bold word to open its note. Numbers of the text itself stay.\n- Chapters with broken markup, which used to fail with \"chapter cannot be read\", now open.\n- The list of notes at the end of a book no longer shows an empty box after each note.\n- Page numbers are counted once more for each book.\n",
+  "notes": "**ocean1791 0.18.7**\n\n- Notes marked with a symbol the font lacks (⦾, ✽, ※…) no longer print a box: the symbol is hidden, the noted word is bold, and a tap opens the note. The return sign at the end of a note (↻) is hidden too.\n- Greek, Cyrillic and symbols such as ●, ≥, → and ★ that the reading font lacks now come from built-in fallback fonts instead of printing as boxes.\n- A verse or epigraph right under a chapter title: all lines are centred, in one size, evenly spaced.\n- Pages are counted once more when a book is opened.\n",
   "layout": "ota7",
   "notes_i18n": {
-    "zh-Hant": "**ocean1791 0.18.6**\n\n- Numbered footnotes (2, [2], (2)) work like those marked *: the number after the word is gone and the word is set in bold. Tap the bold word to open its note. Numbers of the text itself stay.\n- Chapters with broken markup, which used to fail with \"chapter cannot be read\", now open.\n- The list of notes at the end of a book no longer shows an empty box after each note.\n- Page numbers are counted once more for each book.\n",
-    "en": "**ocean1791 0.18.6**\n\n- Numbered footnotes (2, [2], (2)) work like those marked *: the number after the word is gone and the word is set in bold. Tap the bold word to open its note. Numbers of the text itself stay.\n- Chapters with broken markup, which used to fail with \"chapter cannot be read\", now open.\n- The list of notes at the end of a book no longer shows an empty box after each note.\n- Page numbers are counted once more for each book.\n",
-    "vi": "**ocean1791 0.18.6**\n\n- Ghi chú đánh số (2, [2], (2)) cũng như ghi chú dấu *: bỏ số sau từ, tô đậm từ có ghi chú. Chạm vào từ in đậm để mở ghi chú. Số trong lời văn giữ nguyên.\n- Đọc được các chương có thẻ định dạng bị viết sai, trước đây báo \"Không đọc được chương\".\n- Danh sách ghi chú cuối sách không còn ô vuông lỗi phông ở cuối mỗi ghi chú.\n- Sách được đếm lại số trang một lần.\n"
+    "zh-Hant": "**ocean1791 0.18.7**\n\n- Notes marked with a symbol the font lacks (⦾, ✽, ※…) no longer print a box: the symbol is hidden, the noted word is bold, and a tap opens the note. The return sign at the end of a note (↻) is hidden too.\n- Greek, Cyrillic and symbols such as ●, ≥, → and ★ that the reading font lacks now come from built-in fallback fonts instead of printing as boxes.\n- A verse or epigraph right under a chapter title: all lines are centred, in one size, evenly spaced.\n- Pages are counted once more when a book is opened.\n",
+    "en": "**ocean1791 0.18.7**\n\n- Notes marked with a symbol the font lacks (⦾, ✽, ※…) no longer print a box: the symbol is hidden, the noted word is bold, and a tap opens the note. The return sign at the end of a note (↻) is hidden too.\n- Greek, Cyrillic and symbols such as ●, ≥, → and ★ that the reading font lacks now come from built-in fallback fonts instead of printing as boxes.\n- A verse or epigraph right under a chapter title: all lines are centred, in one size, evenly spaced.\n- Pages are counted once more when a book is opened.\n",
+    "vi": "**ocean1791 0.18.7**\n\n- Dấu ghi chú là ký hiệu lạ (⦾, ✽, ※…) không còn hiện ô vuông: ký hiệu được bỏ, từ có ghi chú in đậm, chạm vào để đọc. Dấu quay lại ở cuối ghi chú (↻) cũng được bỏ.\n- Chữ Hy Lạp, chữ Nga và các ký hiệu như ●, ≥, →, ★ mà phông đang đọc không có nay lấy từ phông dự phòng trong máy thay vì hiện ô vuông.\n- Khổ thơ, lời đề từ ngay sau tên chương: mọi dòng cùng căn giữa, cùng cỡ chữ và cách đều nhau.\n- Số trang được tính lại một lần khi mở sách.\n"
   }
 }
