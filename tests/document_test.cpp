@@ -195,7 +195,7 @@ int main(int argc, char** argv) {
             assert(chapter.anchor_at(1, source) && source.node == "/html[1]/body[1]/p[1]/text()[1]" && source.offset == 1);
 
             assert(html.open(directory + "xhtml5-unknown-entity.epub", error));
-            assert(!html.load_chapter(0, chapter, error) && chapter.text.empty());
+            assert(html.load_chapter(0, chapter, error) && chapter.text == U"&unknown;");  // Fork: repaired whatever the file name.
             assert(html.open(directory + "html-body-parts.epub", error));
             std::u32string complete;
             for (std::uint32_t part = 0;; ++part) {
@@ -696,7 +696,7 @@ int main(int argc, char** argv) {
         }
         for (const auto detail : {ChapterLoad::Layout, ChapterLoad::OriginalLayout}) {
             assert(!pagination.load_chapter(spine_for("EPUB/unsupported.xhtml"), counted, error, detail));
-            assert(!pagination.load_chapter(spine_for("EPUB/invalid.xhtml"), counted, error, detail));
+            assert(pagination.load_chapter(spine_for("EPUB/invalid.xhtml"), counted, error, detail) && counted.text.empty());  // Fork: repaired.
             unsigned checks = 0;
             assert(!pagination.load_chapter(empty, counted, error, detail, 0, [&] { return ++checks >= 3; }));
             assert(error == kChapterCancelled && counted.text.empty());

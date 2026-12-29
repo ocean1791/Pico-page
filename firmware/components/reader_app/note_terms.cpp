@@ -7,7 +7,7 @@
 namespace pico_page::app_detail {
 namespace {
 
-constexpr std::size_t kLongestTerm = 10, kLongestName = 6, kNoteWords = 60;
+constexpr std::size_t kLongestTerm = 10, kLongestName = 6, kNoteWords = 60, kLongestQuote = 5;
 
 struct Word { std::size_t begin, end; bool joined; };  // joined: only blanks separate it from the word before.
 
@@ -92,6 +92,29 @@ std::vector<Word> note_words(std::u32string_view note) {
     return words;
 }
 
+/** Start of the short quotation that closes at the sign: "Keine Uhr hie!"[54]. `sign` itself when there is none. */
+std::size_t quotation(std::u32string_view text, std::size_t floor, std::size_t sign, std::size_t& end) {
+    auto close = sign;
+    while (close > floor && (blank(text[close - 1]) || text[close - 1] == U'.' || text[close - 1] == U',' || text[close - 1] == U';')) --close;
+    if (close == floor) return sign;
+    const auto mark = text[--close];
+    const auto open = mark == U'"' ? U'"' : mark == 0x201D ? char32_t{0x201C} : mark == 0xBB ? char32_t{0xAB} : U'\0';
+    if (!open) return sign;
+    std::size_t words = 0;
+    for (auto i = close; i > floor; --i) {
+        const auto c = text[i - 1];
+        if (c == open) {
+            if (i - 1 > floor && !blank(text[i - 2]) && text[i - 2] != U'(') return sign;
+            end = close;
+            while (end > i && (blank(text[end - 1]) || closing(text[end - 1]))) --end;
+            return end > i ? i : sign;
+        }
+        if (c == U'\n') break;
+        if (!blank(c) && (i == close || blank(text[i])) && ++words > kLongestQuote) break;
+    }
+    return sign;
+}
+
 }
 
 NoteTerm note_term(std::u32string_view text, std::size_t floor, std::size_t sign, std::u32string_view note) {
@@ -128,8 +151,14 @@ NoteTerm note_term(std::u32string_view text, std::size_t floor, std::size_t sign
     std::size_t length = 1;
     if (capital(word(0).front())) {
         while (length < std::min(words.size(), kLongestName) && (capital(word(length).front()) || name_particle(word(length)))) ++length;
+        while (length > 1 && linking(word(length - 1))) --length;  // "Một Jungmann" opens a sentence.
     }
     length = std::max(length, repeated);
+    if (!repeated) {
+        auto quote_end = sign;
+        const auto quote = quotation(text, floor, std::min(sign, text.size()), quote_end);
+        if (quote < words[length - 1].begin) return {quote, quote_end, false};
+    }
     // One repeated syllable ("lớn") does not tie the note to its words; a repeated name does.
     return {words[length - 1].begin, words.front().end, repeated > 1 || (repeated == 1 && !syllable(word(0)))};
 }

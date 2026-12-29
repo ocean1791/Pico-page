@@ -1198,6 +1198,16 @@ Page layout_page(Font& font, std::u32string_view text, std::size_t start, const 
             return index >= from;
         }
     } hidden{spec.hidden_text}, bolded{spec.bold_text};
+    // The sign can be all that keeps two words apart ("Jungmann[39]tuyệt"): a space then takes its place.
+    const auto sign_gap = [&](std::size_t index) __attribute__((noinline)) {
+        if (!hidden.at(index)) return false;
+        const auto& range = (*hidden.ranges)[hidden.next];
+        if (index != range.first || !index || range.second >= text.size()) return false;
+        const auto before = text[index - 1], after = text[range.second];
+        const bool letter = (after >= U'A' && after <= U'Z') || (after >= U'a' && after <= U'z') || (after >= 0xc0 && after < 0x2000);
+        if (!letter || before <= U' ' || before == 0xa0 || std::u32string_view(U"([-/“‘«–—").find(before) != std::u32string_view::npos) return false;
+        return true;
+    };
     const auto extra_advance = [&](std::size_t index, char32_t scalar, int font_px) {
         return bolded.at(index) && scalar != U' ' ? std::max(1, font_px / 24) : 0;
     };
@@ -1313,8 +1323,10 @@ Page layout_page(Font& font, std::u32string_view text, std::size_t start, const 
                 next_cancel_check += 64;
             }
             const auto format = glyph_style(end);
-            if (format.omitted || layout_text.suppressed(end) || hidden.at(end)) { ++end; continue; }
-            const auto source_scalar = layout_text.at(end);
+            char32_t source_scalar = U' ';
+            if (format.omitted || layout_text.suppressed(end) || hidden.at(end)) {
+                if (format.omitted || !sign_gap(end)) { ++end; continue; }
+            } else source_scalar = layout_text.at(end);
             if (source_scalar == U'\n' || source_scalar == U'\r') {
                 ++end;
                 if (source_scalar == U'\r' && end < text.size() && layout_text.at(end) == U'\n') ++end;
@@ -1448,8 +1460,9 @@ Page layout_page(Font& font, std::u32string_view text, std::size_t start, const 
         hidden.seek(cursor);
         bolded.seek(cursor);
         for (std::size_t i = cursor; collect && i < end; ++i) {
-            if (layout_text.suppressed(i) || hidden.at(i)) continue;
-            const auto source_scalar = layout_text.at(i);
+            char32_t source_scalar = U' ';
+            if (layout_text.suppressed(i) || hidden.at(i)) { if (!sign_gap(i)) continue; }
+            else source_scalar = layout_text.at(i);
             if (source_scalar == U'\n' || source_scalar == U'\r') continue;
             const auto format = glyph_style(i);
             if (format.omitted) continue;

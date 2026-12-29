@@ -164,7 +164,7 @@ private:
             if (declaration.rfind("!doctype html", 0) != 0 || declaration.find('[') != std::string::npos) return fail("Unsupported HTML declaration");
             return true;
         }
-        if (value[at] == '?') return fail("Unsupported HTML processing instruction");
+        if (value[at] == '?') return true;  // Fork: skipped, as a comment is.
         const bool closing = value[at] == '/';
         if (closing) ++at;
         const auto begin = at;

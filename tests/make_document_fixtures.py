@@ -614,12 +614,26 @@ def generate(directory: Path) -> None:
     unreadable = dict(streaming)
     unreadable["EPUB/chapter1.xhtml"] = ('<html xmlns="http://www.w3.org/1999/xhtml"><body><h2>Chương 1: Gió</h2>' +
         '<p>Trời đã tối hẳn và gió thổi mạnh trên mái nhà cũ.</p>' * 200 + '</body></html>')
-    unreadable["EPUB/chapter2.xhtml"] = "<html><body><p>a &foo; b</p>"
+    unreadable["EPUB/chapter2.xhtml"] = "<html><body><p>a &foo; b</p><p"
     unreadable["EPUB/chapter3.xhtml"] = unreadable["EPUB/chapter1.xhtml"]
     unreadable["EPUB/package.opf"] = unreadable["EPUB/package.opf"].replace(
         '<item id="nav"', '<item id="three" href="chapter3.xhtml" media-type="application/xhtml+xml"/>\n<item id="nav"').replace(
         '<itemref idref="two"/>', '<itemref idref="two"/><itemref idref="three"/>')
     write_fixture(directory / "stream-unreadable-chapter.epub", unreadable)
+    # Fork: numbered notes as in "Max", in every place a number can stand, and a chapter whose tags are closed in the wrong order.
+    numbered = dict(unreadable)
+    def number(n, shown=None, target="chapter3.xhtml"):
+        return f'<a id="b{n}" href="{target}#n{n}"><sup>{shown or n}</sup></a>'
+    numbered["EPUB/chapter1.xhtml"] = ('<html xmlns="http://www.w3.org/1999/xhtml"><body>' +
+        f'<p>C\u1ee9ng nh\u01b0 th\u00e9p Krupp".{number(1)}</p><p>M\u1ed9t <i>Jungmann</i>{number(2)}tuy\u1ec7t v\u1eddi, n\u0103m 1930 c\u00f3 12 ng\u01b0\u1eddi.</p>' +
+        f'<p>"Keine Uhr hie!" {number(3, "[3]")} Lukas k\u00eau. V\u1ec1 Vienna {number(4, "(4)")}, r\u1ed3i Berlin{number(5)}{number(6)}.</p></body></html>')
+    numbered["EPUB/chapter2.xhtml"] = ("<?xml version='1.0' encoding='utf-8'?><html xmlns=\"http://www.w3.org/1999/xhtml\"><body><h2>H\u1eacU K\u00dd</h2>" +
+        '<p>Hai cu\u1ed1n <em>M\u1ed9t</em><a>Hai</em>2 c\u1ee7a Clarke.</p><?dp n="1"?><p>\u0110o\u1ea1n cu\u1ed1i.</p></body></html>')
+    numbered["EPUB/chapter3.xhtml"] = ('<html xmlns="http://www.w3.org/1999/xhtml"><body>' + "".join(
+        f'<aside id="n{n}"><p><a href="chapter1.xhtml#b{n}"><sup>{n}</sup></a>{text}</p></aside>' for n, text in (
+            (1, "H\u00e3ng th\u00e9p."), (2, "2. Ng\u01b0\u1eddi tr\u1ebb."), (3, "Kh\u00f4ng c\u00f3 \u0111\u1ed3ng h\u1ed3."),
+            (4, "4 tri\u1ec7u d\u00e2n."), (5, "50 qu\u1eadn."), (6, "Hay B\u00e1 Linh."))) + '</body></html>')
+    write_fixture(directory / "stream-numbered-notes.epub", numbered)
     # Fork: endnotes in a file of their own, each closed by its back-link; one is reached from a word, one lacks a back-link.
     noted = dict(unreadable)
     noted["EPUB/chapter1.xhtml"] = ('<html xmlns="http://www.w3.org/1999/xhtml"><body><p>Trên sa mạc Gobi' +
@@ -648,7 +662,7 @@ def generate(directory: Path) -> None:
         titled["EPUB/package.opf"] = titled["EPUB/package.opf"].replace('Pico Page 合成位置样本', title)
         write_fixture(directory / (name + ".epub"), titled)
     malformed = dict(streaming)
-    malformed["EPUB/chapter1.xhtml"] = malformed["EPUB/chapter1.xhtml"].replace("</body></html>", "</broken>")
+    malformed["EPUB/chapter1.xhtml"] = malformed["EPUB/chapter1.xhtml"].replace("</body></html>", "<broken")
     write_fixture(directory / "stream-malformed.epub", malformed)
     deferred = dict(streaming)
     element = 's' * 1000

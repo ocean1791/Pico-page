@@ -515,7 +515,7 @@ struct Xml {
     std::function<void()> complex_markup;
     bool foreign_namespace = false;
     bool source_utf8 = false, in_cdata = false;
-    bool body_resource = false, allow_html = false, html_declared = false, html_fallback = false, html_final = false;
+    bool body_resource = false, html_fallback = false, html_final = false;
     std::unique_ptr<HtmlReader> html;
     bool suspend_requested = false, suspended = false;
     std::string error;
@@ -658,15 +658,7 @@ struct Xml {
         return !final || suspended || parse_status(XML_Parse(parser, "", 0, XML_TRUE));
     }
     bool feed(const char* value, std::size_t count, bool final) {
-        if (!bytes && allow_html && count >= 14) {
-            auto source = std::string_view(value, count);
-            if (source.substr(0, 3) == "\xef\xbb\xbf") source.remove_prefix(3);
-            const auto end = source.find('>');
-            std::string declaration(source.substr(0, end == std::string_view::npos ? 0 : end));
-            for (auto& c : declaration) if (c >= 'A' && c <= 'Z') c += 'a' - 'A';
-            html_declared = trim(declaration) == "<!doctype html";
-            if (html_declared && html_fallback) html = std::make_unique<HtmlReader>(html_prefix_bytes);
-        }
+        if (!bytes && html_fallback) html = std::make_unique<HtmlReader>(html_prefix_bytes);
         if (!bytes && count >= 4) {
             source_utf8 = true;
             for (std::size_t i = 0; i < 4; ++i)
@@ -1085,9 +1077,6 @@ struct ChapterParser {
         : result(value), display_toc(toc) {
         chapter.resource = resource;
         xml.body_resource = true;
-        auto extension = resource.substr(resource.find_last_of('.') == std::string::npos ? resource.size() : resource.find_last_of('.'));
-        for (auto& c : extension) if (c >= 'A' && c <= 'Z') c += 'a' - 'A';
-        xml.allow_html = extension == ".html" || extension == ".htm";
         xml.start = [this](std::string_view name, const char** attrs) { start(name, attrs); };
         xml.end = [this](std::string_view) { end(); };
         xml.text = [this](const char* text, std::size_t count) { characters(text, count); };
@@ -1882,8 +1871,9 @@ struct EpubDocument::Impl {
         self->source_read_bytes += count;
         return count;
     }
+    // Fork: any chapter with broken markup is read the way a browser reads it, whatever its name or doctype.
     bool enable_html_repair(std::size_t index, const Xml& xml) {
-        if (index >= book().spine.size() || xml.in_cdata || !xml.allow_html || !xml.html_declared || xml.html_fallback || !xml.html_syntax_error() || xml.error.rfind("Invalid XML:", 0) != 0) return false;
+        if (index >= book().spine.size() || xml.in_cdata || xml.html_fallback || !xml.html_syntax_error() || xml.error.rfind("Invalid XML:", 0) != 0) return false;
         html_repair_offsets.resize(book().spine.size(), kNoHtmlRepair);
         html_repair_offsets[index] = static_cast<std::uint32_t>(xml.completed_bytes);
         return true;

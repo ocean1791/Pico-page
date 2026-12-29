@@ -1109,6 +1109,15 @@ static void endnotes_test(const fs::path& root, const fs::path& fixtures, const 
     assert(bold == 9);
     // With the notes at the page foot switched off, the text stays as the book has it.
     spec.page_notes = false;
+    Chapter list;
+    assert(load_content(store, document, 2, list, error, ChapterLoad::Reading, 0, {}));
+    const auto arrow = [&](bool notes) {
+        spec.page_notes = notes;
+        const auto shown = plan_content(body, list, 0, spec, true);
+        assert(shown.error.empty() && !shown.glyphs.empty());
+        return std::count_if(shown.glyphs.begin(), shown.glyphs.end(), [](const auto& glyph) { return glyph.scalar == 0x21a9; });
+    };
+    assert(arrow(true) == 0 && arrow(false) == 2);
     const auto plain = plan_content(body, chapter, 0, spec, true);
     assert(std::none_of(plain.glyphs.begin(), plain.glyphs.end(), [](const auto& glyph) { return glyph.bold; }));
     assert(std::any_of(plain.glyphs.begin(), plain.glyphs.end(), [](const auto& glyph) { return glyph.scalar == U'*'; }));
@@ -1132,6 +1141,51 @@ static void endnotes_test(const fs::path& root, const fs::path& fixtures, const 
         if (text.find("sa mạc Gobi có một maser") != std::string::npos) saved = text;
     }
     assert(!saved.empty());
+}
+
+// Fork: a number that opens a note gives way to its word in bold; the numbers of the text stay. A chapter with tags
+// closed in the wrong order is still read.
+static void numbered_notes_test(const fs::path& root, const fs::path& fixtures, const fs::path& font) {
+    FileStore store(root.string());
+    EpubDocument document;
+    std::string error;
+    assert(document.open((fixtures / "stream-numbered-notes.epub").string(), error));
+    Chapter chapter;
+    assert(load_content(store, document, 0, chapter, error, ChapterLoad::Reading, 0, {}));
+    bool stable = false;
+    prepare_embedded_fonts(store, document, chapter, stable, {});
+    const auto& marks = chapter_notes(chapter, true);
+    const std::vector<std::u32string> expected{U"Krupp: Hãng thép.", U"Jungmann: Người trẻ.", U"Keine Uhr hie: Không có đồng hồ.",
+                                              U"Vienna: 4 triệu dân.", U"Berlin: 50 quận.", U"6 Hay Bá Linh."};
+    if (marks.texts != expected) for (const auto& text : marks.texts) { for (const auto c : text) std::cerr << (c < 128 ? static_cast<char>(c) : '?'); std::cerr << "\n"; }
+    assert(marks.texts == expected && marks.bold.size() == 5 && marks.hidden.size() == 5);
+    graphics::Font body;
+    assert(body.open(font.string()));
+    graphics::LayoutSpec spec;
+    spec.font_px = 25; spec.line_height = 40; spec.page_notes = true;
+    const auto shown = [&](int width) {
+        spec.width = width;
+        const auto page = plan_content(body, chapter, 0, spec, true);
+        assert(page.error.empty());
+        std::u32string text;
+        std::size_t line = 0;
+        for (const auto& glyph : page.glyphs) {
+            while (line + 1 < page.lines.size() && glyph.index >= page.lines[line].end) { ++line; if (!text.empty() && text.back() != U' ') text += U' '; }
+            text += glyph.scalar;
+        }
+        return text;
+    };
+    const std::u32string wanted = U"Cứng như thép Krupp\". Một Jungmann tuyệt vời, năm 1930 có 12 người. \"Keine Uhr hie!\" Lukas kêu. Về Vienna, rồi Berlin6.";
+    for (const int width : {600, 420, 300, 261, 240}) {
+        const auto text = shown(width);
+        if (text.substr(0, wanted.size()) != wanted) for (const auto c : text) std::cerr << (c < 128 ? static_cast<char>(c) : '?');
+        assert(text.substr(0, wanted.size()) == wanted);
+    }
+
+    Chapter broken;
+    assert(load_content(store, document, 1, broken, error, ChapterLoad::Reading, 0, {}));
+    assert(broken.last_part && broken.text.find(U"Hai2 của Clarke.") != std::u32string::npos && broken.text.find(U"Đoạn cuối.") != std::u32string::npos);
+    assert(load_content(store, document, 1, broken, error, ChapterLoad::Layout, 0, {}));
 }
 
 struct Ink { int top = 1216, bottom = 0, number = 1216; };
@@ -1216,6 +1270,9 @@ static void note_term_test() {
     assert(term(U"thầy nói “từ hóa dư”", U"Từ hóa dư là phần còn lại.", true) == U"từ hóa dư");
     assert(term(U"nghe tiếng thổi huân", U"Nhạc cụ cổ bằng đất nung.", false) == U"huân");
     assert(term(U"một thứ vũ khí", U"Ý chỉ bom nguyên tử.", false) == U"khí");
+    assert(term(U"nói: \"Für spätter! Für spätter!\" ", U"Để dành cho lần sau.", false) == U"Für spätter! Für spätter");
+    assert(term(U"Hắn đáp: \"Tôi không biết gì về việc đó Hans\"", U"Một cái tên.", false) == U"Hans");
+    assert(term(U"Một Jungmann", U"Người trẻ.", false) == U"Jungmann");
     assert(term(U"trong phòng 301", U"Số phòng giả định.", false) == U"301");
     assert(term(U"", U"Ghi chú.", false).empty() && term(U"“ ", U"Ghi chú.", false).empty());
 }
@@ -1539,6 +1596,7 @@ void run_app_typography_suite(const Context& ctx) {
     book_opening_pages_test(ctx.font);
     title_forms_test(ctx.font);
     endnotes_test(card / "Endnotes", fixtures, ctx.font);
+    numbered_notes_test(card / "NumberedNotes", fixtures, ctx.font);
     note_term_test();
     long_notes_test(card / "LongNotes", fixtures, ctx.font);
     book_titles_test(card / "BookTitles", fixtures, ctx.font);

@@ -136,6 +136,11 @@ bool closing_back_link(const Chapter& source, const DocumentLink& link) {
     return std::none_of(source.text.begin() + link.begin, source.text.begin() + link.end, [](char32_t c) {
         return (c >= U'0' && c <= U'9') || (c >= U'A' && c <= U'Z') || (c >= U'a' && c <= U'z') || (c >= 0xc0 && c < 0x2000) || c >= 0x3040; });
 }
+/** The arrow that ends a note in a list of notes. Book fonts lack it, and it would print as an empty box. */
+bool return_arrow(const Chapter& source, const DocumentLink& link) {
+    return closing_back_link(source, link) && std::all_of(source.text.begin() + link.begin, source.text.begin() + link.end, [](char32_t c) {
+        return c == 0x21a9 || c == 0x21a5 || c == 0x21b5 || c == 0x2934 || c == 0xfe0e || c == 0xfe0f || blank(c); });
+}
 bool closes_note(const Chapter& source, const DocumentLink& link, std::uint32_t note) {
     if (!closing_back_link(source, link)) return false;
     if (link.resource != source.resource || link.fragment.find("ref") != std::string::npos) return true;
@@ -231,22 +236,44 @@ std::u32string note_body(const Chapter& source, std::uint32_t offset, std::uint3
     return text;
 }
 std::u32string compose_note(const std::u32string& marker, std::u32string body) {
-    if (body.compare(0, marker.size(), marker) == 0) body.erase(0, marker.size());
+    const auto digit = [&](std::size_t at) { return at < body.size() && body[at] >= U'0' && body[at] <= U'9'; };
+    if (body.compare(0, marker.size(), marker) == 0 && !(digit(marker.size()) && digit(marker.size() - 1))) body.erase(0, marker.size());
     std::size_t lead = 0;
     while (lead < body.size() && (body[lead] == U' ' || body[lead] == U'.')) ++lead;
     body.erase(0, lead);
     if (body.empty()) return {};
     return marker + U' ' + body;
 }
-/** The words that a sign such as * or † stands for. Numbers keep their place: they also order the notes. */
-app_detail::NoteTerm sign_term(const Chapter& source, const DocumentLink& link, const std::u32string& marker, const std::u32string& note) {
-    if (note.size() <= marker.size() + 1 || std::none_of(marker.begin(), marker.end(), [](char32_t c) { return c == U'*' || c == 0x2020 || c == 0x2021; }) ||
-        std::any_of(marker.begin(), marker.end(), [](char32_t c) { return (c >= U'0' && c <= U'9') || (c >= 0x2070 && c <= 0x2079); })) return {};
+/** The words that a sign or a number stands for, looked for after the sign before it (`previous_end`). */
+app_detail::NoteTerm sign_term(const Chapter& source, const DocumentLink& link, const std::u32string& marker, const std::u32string& note,
+                               std::uint32_t previous_end) {
+    if (note.size() <= marker.size() + 1) return {};
     const auto block = std::lower_bound(source.blocks.begin(), source.blocks.end(), link.begin,
         [](const TextBlock& item, std::uint32_t at) { return item.end <= at; });
     if (block == source.blocks.end() || block->begin > link.begin ||
         (block->kind != BlockKind::Paragraph && block->kind != BlockKind::ListItem)) return {};
-    return app_detail::note_term(source.text, block->begin, link.begin, std::u32string_view(note).substr(marker.size() + 1));
+    return app_detail::note_term(source.text, std::max(block->begin, previous_end), link.begin, std::u32string_view(note).substr(marker.size() + 1));
+}
+/** What the page leaves out for a sign: also the blank before it when a blank or a closing mark follows. */
+std::pair<std::uint32_t, std::uint32_t> hidden_sign(const Chapter& source, const DocumentLink& link, std::uint32_t floor) {
+    const auto next = link.end < source.text.size() ? source.text[link.end] : U'\n';
+    auto begin = link.begin;
+    if (blank(next) || std::u32string_view(U".,;:!?)\"”’…").find(next) != std::u32string_view::npos)
+        while (begin > floor && blank(source.text[begin - 1])) --begin;
+    return {begin, link.end};
+}
+/** "2. Note" or "[2] Note" without its number, when `marker` holds the same number. */
+void drop_note_number(const std::u32string& marker, std::u32string& note) {
+    const auto digit = [](char32_t c) { return c >= U'0' && c <= U'9'; };
+    std::u32string number;
+    std::copy_if(marker.begin(), marker.end(), std::back_inserter(number), digit);
+    const std::size_t begin = !note.empty() && (note[0] == U'[' || note[0] == U'(') ? 1 : 0;
+    auto at = begin + number.size();
+    if (number.empty() || note.compare(begin, number.size(), number) != 0) return;
+    const auto mark = at;
+    while (at < note.size() && (note[at] == U'.' || note[at] == U')' || note[at] == U']' || note[at] == U':')) ++at;
+    if (at == mark || at >= note.size() || !blank(note[at])) return;
+    note.erase(0, at + 1);
 }
 char32_t base_latin(char32_t c);
 std::u32string compose_word_note(const std::u32string& words, const std::u32string& body) {
@@ -350,12 +377,17 @@ const ChapterNoteMarks& chapter_notes(const Chapter& source, bool enabled) {
     std::vector<std::uint32_t> refs;
     std::vector<std::u32string> texts;
     std::vector<std::pair<std::uint32_t, std::uint32_t>> terms;
+    std::uint32_t sign_end = 0;
     for (std::uint32_t i = 0; i < source.links.size(); ++i) {
         const auto& link = source.links[i];
         const auto marker = note_marker(source, link);
         const auto words = marker.empty() ? note_words(source, link) : std::u32string{};
-        if (marker.empty() && words.empty()) continue;
+        if (marker.empty() && words.empty()) {
+            if (return_arrow(source, link)) marks.hidden.emplace_back(link.begin, link.end);
+            continue;
+        }
         std::u32string body;
+        bool named = true;  // Something shows that the target is a note, not only a place in the text.
         if (link.resource == source.resource) {
             if (fragments.empty()) {
                 fragments.reserve(source.fragments.size());
@@ -368,6 +400,7 @@ const ChapterNoteMarks& chapter_notes(const Chapter& source, bool enabled) {
             body = note_body(source, target->second, begin, end, back_link);
             if (body.empty() || (begin <= link.begin && link.begin < end) || (marker.empty() && !back_link)) continue;
             marks.bodies.emplace_back(begin, end);
+            named = back_link || std::any_of(marker.begin(), marker.end(), [](char32_t c) { return c == U'*' || c == 0x2020 || c == 0x2021; });
         } else {
             auto& store = note_store();
             const std::lock_guard<std::mutex> lock(store.mutex);
@@ -383,9 +416,12 @@ const ChapterNoteMarks& chapter_notes(const Chapter& source, bool enabled) {
             text = compose_word_note(words, body);
         } else {
             text = compose_note(marker, std::move(body));
-            if (const auto found = sign_term(source, link, marker, text); found.end) {
+            const auto found = named ? sign_term(source, link, marker, text, sign_end) : app_detail::NoteTerm{};
+            sign_end = link.end;
+            if (found.end) {
                 term = {static_cast<std::uint32_t>(found.begin), static_cast<std::uint32_t>(found.end)};
                 text.erase(0, marker.size() + 1);
+                drop_note_number(marker, text);
                 if (!found.in_note) text = source.text.substr(found.begin, found.end - found.begin) + U": " + text;
             }
         }
@@ -413,8 +449,9 @@ const ChapterNoteMarks& chapter_notes(const Chapter& source, bool enabled) {
         const bool sign = !note_marker(source, link).empty();
         if (sign && terms[i].first == link.begin) continue;
         marks.bold.push_back(terms[i]);
-        if (sign) marks.hidden.emplace_back(link.begin, link.end);
+        if (sign) marks.hidden.push_back(hidden_sign(source, link, terms[i].second));
     }
+    std::sort(marks.hidden.begin(), marks.hidden.end());
     return marks;
 }
 
