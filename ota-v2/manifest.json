@@ -1,20 +1,20 @@
 {
   "manifest": 2,
   "board": "read_pico",
-  "version": "0.18.5",
-  "published_at": "2026-12-28",
-  "url": "https://raw.githubusercontent.com/ocean1791/Pico-page/ota/ota-v2/pico-page-0.18.5-read_pico-release.bin",
-  "size": 5036992,
-  "sha256": "a25501752fc8d49877ec785477f453947a22b024baa988988150929ea75ddbac",
+  "version": "0.18.6",
+  "published_at": "2026-12-29",
+  "url": "https://raw.githubusercontent.com/ocean1791/Pico-page/ota/ota-v2/pico-page-0.18.6-read_pico-release.bin",
+  "size": 5039200,
+  "sha256": "4f19fb4b5235cc2ae94a8e914013eb685c2abe43d7f2e6a886ae8e929e843b97",
   "data_schema": {
     "progress": 2,
     "config": 1
   },
-  "notes": "**ocean1791 0.18.5**\n\n- Long footnotes can be read to the end: the note card has pages. Tap its right side for the next page, its left side to go back, beside it to close. Notes of several paragraphs are shown in full.\n- Every form of chapter number stands between two dashes: \"Chapter 4\", \"Part 1\", \"IV\", \"12\".\n- The Aa sheet has separate top and bottom margins. The page number stays at the bottom edge.\n- Page numbers are counted once more for each book.\n",
+  "notes": "**ocean1791 0.18.6**\n\n- Numbered footnotes (2, [2], (2)) work like those marked *: the number after the word is gone and the word is set in bold. Tap the bold word to open its note. Numbers of the text itself stay.\n- Chapters with broken markup, which used to fail with \"chapter cannot be read\", now open.\n- The list of notes at the end of a book no longer shows an empty box after each note.\n- Page numbers are counted once more for each book.\n",
   "layout": "ota7",
   "notes_i18n": {
-    "zh-Hant": "**ocean1791 0.18.5**\n\n- Long footnotes can be read to the end: the note card has pages. Tap its right side for the next page, its left side to go back, beside it to close. Notes of several paragraphs are shown in full.\n- Every form of chapter number stands between two dashes: \"Chapter 4\", \"Part 1\", \"IV\", \"12\".\n- The Aa sheet has separate top and bottom margins. The page number stays at the bottom edge.\n- Page numbers are counted once more for each book.\n",
-    "en": "**ocean1791 0.18.5**\n\n- Long footnotes can be read to the end: the note card has pages. Tap its right side for the next page, its left side to go back, beside it to close. Notes of several paragraphs are shown in full.\n- Every form of chapter number stands between two dashes: \"Chapter 4\", \"Part 1\", \"IV\", \"12\".\n- The Aa sheet has separate top and bottom margins. The page number stays at the bottom edge.\n- Page numbers are counted once more for each book.\n",
-    "vi": "**ocean1791 0.18.5**\n\n- Ghi chú dài đọc được đến hết: thẻ ghi chú chia thành nhiều trang. Chạm bên phải thẻ để sang trang, bên trái để lùi, ra ngoài để đóng. Ghi chú gồm nhiều đoạn cũng hiện đủ.\n- Mọi kiểu đánh số chương đều có hai vạch hai bên: \"Chương 4\", \"Phần 1\", \"IV\", \"Hồi thứ ba\", \"12\".\n- Bảng Aa có thêm \"Lề trên\" và \"Lề dưới\". Số trang vẫn nằm sát mép dưới.\n- Sách được đếm lại số trang một lần.\n"
+    "zh-Hant": "**ocean1791 0.18.6**\n\n- Numbered footnotes (2, [2], (2)) work like those marked *: the number after the word is gone and the word is set in bold. Tap the bold word to open its note. Numbers of the text itself stay.\n- Chapters with broken markup, which used to fail with \"chapter cannot be read\", now open.\n- The list of notes at the end of a book no longer shows an empty box after each note.\n- Page numbers are counted once more for each book.\n",
+    "en": "**ocean1791 0.18.6**\n\n- Numbered footnotes (2, [2], (2)) work like those marked *: the number after the word is gone and the word is set in bold. Tap the bold word to open its note. Numbers of the text itself stay.\n- Chapters with broken markup, which used to fail with \"chapter cannot be read\", now open.\n- The list of notes at the end of a book no longer shows an empty box after each note.\n- Page numbers are counted once more for each book.\n",
+    "vi": "**ocean1791 0.18.6**\n\n- Ghi chú đánh số (2, [2], (2)) cũng như ghi chú dấu *: bỏ số sau từ, tô đậm từ có ghi chú. Chạm vào từ in đậm để mở ghi chú. Số trong lời văn giữ nguyên.\n- Đọc được các chương có thẻ định dạng bị viết sai, trước đây báo \"Không đọc được chương\".\n- Danh sách ghi chú cuối sách không còn ô vuông lỗi phông ở cuối mỗi ghi chú.\n- Sách được đếm lại số trang một lần.\n"
   }
 }
