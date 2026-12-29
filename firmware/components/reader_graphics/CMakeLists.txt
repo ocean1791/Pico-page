@@ -21,6 +21,17 @@ string(REGEX REPLACE "(..)" "0x\\1," fallback_bytes "${fallback_hex}")
 file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/fallback_font.h"
     "static const unsigned char kFallbackFont[] = {${fallback_bytes}};\nstatic const unsigned long kFallbackFontSize = sizeof(kFallbackFont);\nstatic const char kFallbackIdentity[] = \"${fallback_sha256}\";\n")
 
+# Fork: letters and symbols that a reading font lacks (Greek, Cyrillic, arrows, mathematics, dingbats). Read from flash, only when needed.
+set(symbol_fonts "")
+foreach(symbol_font Letters Symbols)
+    set(symbol_path "${CMAKE_CURRENT_LIST_DIR}/fonts/PicoPage${symbol_font}-Regular.ttf")
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${symbol_path}")
+    file(READ "${symbol_path}" symbol_hex HEX)
+    string(REGEX REPLACE "(..)" "0x\\1," symbol_bytes "${symbol_hex}")
+    string(APPEND symbol_fonts "static const unsigned char k${symbol_font}Font[] = {${symbol_bytes}};\n")
+endforeach()
+file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/symbol_fonts.h" "${symbol_fonts}")
+
 set(image_sources image.cpp qr.cpp third_party/pngle/pngle.c third_party/tjpgd/tjpgd.c
     third_party/qrcodegen/qrcodegen.c third_party/jpegdec/JPEGDEC.cpp)
 set(image_includes third_party/pngle third_party/tjpgd third_party/qrcodegen third_party/jpegdec ../reader_document/third_party/miniz)

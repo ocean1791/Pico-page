@@ -29,6 +29,7 @@
 #endif
 
 #include "fallback_font.h"
+#include "symbol_fonts.h"
 
 namespace pico_page::graphics {
 
@@ -418,6 +419,10 @@ void Font::close() {
     char_index_cache_.reset();
     if (face_) FT_Done_Face(static_cast<FT_Face>(face_));
     face_ = nullptr;
+    for (auto& face : symbol_faces_) {
+        if (face) FT_Done_Face(static_cast<FT_Face>(face));
+        face = nullptr;
+    }
     stream_.reset();
     file_stream_.reset();
     pixel_size_ = 0;
@@ -672,18 +677,45 @@ std::uint32_t Font::char_index(char32_t scalar) const {
         const auto slot = (static_cast<std::uint32_t>(scalar) * 2654435761U) & (kCharIndexSlots - 1);
         auto& entry = char_index_cache_[slot];
         if (entry.scalar == scalar) return entry.glyph_index;
-        const auto index = static_cast<std::uint32_t>(FT_Get_Char_Index(static_cast<FT_Face>(face_), scalar));
+        auto index = static_cast<std::uint32_t>(FT_Get_Char_Index(static_cast<FT_Face>(face_), scalar));
+        if (!index) index = symbol_index(scalar);
         entry = {scalar, index};
         return index;
     }
-    return static_cast<std::uint32_t>(FT_Get_Char_Index(static_cast<FT_Face>(face_), scalar));
+    const auto index = static_cast<std::uint32_t>(FT_Get_Char_Index(static_cast<FT_Face>(face_), scalar));
+    return index ? index : symbol_index(scalar);
+}
+
+std::uint32_t Font::symbol_index(char32_t scalar) const {
+    if (scalar < 0xa1 || scalar > 0x2bff) return 0;
+    static constexpr std::pair<const unsigned char*, std::size_t> kFonts[] = {
+        {kLettersFont, sizeof(kLettersFont)}, {kSymbolsFont, sizeof(kSymbolsFont)}};
+    for (std::uint32_t i = 0; i < symbol_faces_.size(); ++i) {
+        if (!symbol_faces_[i]) {
+            FT_Face face = nullptr;
+            if (FT_New_Memory_Face(static_cast<FT_Library>(library_), kFonts[i].first, static_cast<FT_Long>(kFonts[i].second), 0, &face)) continue;
+            symbol_faces_[i] = face;
+        }
+        if (const auto index = FT_Get_Char_Index(static_cast<FT_Face>(symbol_faces_[i]), scalar))
+            return index | ((i + 1) << kSymbolFontShift);
+    }
+    return 0;
+}
+
+void* Font::glyph_face(std::uint32_t& glyph_index) const {
+    const auto number = glyph_index >> kSymbolFontShift;
+    if (!number) return face_;
+    glyph_index &= (1U << kSymbolFontShift) - 1;
+    const auto face = static_cast<FT_Face>(symbol_faces_[number - 1]);
+    return FT_Set_Pixel_Sizes(face, 0, pixel_size_) ? nullptr : face;
 }
 
 bool Font::contains(char32_t scalar) const {
-    return char_index(scalar) != 0;
+    const auto index = char_index(scalar);
+    return index && !(index >> kSymbolFontShift);
 }
 
-bool Font::missing(char32_t scalar) const { return !contains(scalar) && !invisible_without_glyph(scalar); }
+bool Font::missing(char32_t scalar) const { return !char_index(scalar) && !invisible_without_glyph(scalar); }
 
 int Font::advance(char32_t scalar) {
     if (scalar == U'\n' || scalar == U'\r') return 0;
@@ -691,11 +723,12 @@ int Font::advance(char32_t scalar) {
     const auto key = (std::uint64_t(pixel_size_) << 32) | std::uint32_t(scalar);
     const auto cached = advances_.find(key);
     if (cached != advances_.end()) return cached->second;
-    const auto face = static_cast<FT_Face>(face_);
-    if (!face) { fail("Font face unavailable", 0, scalar); return -1; }
+    if (!face_) { fail("Font face unavailable", 0, scalar); return -1; }
     int width;
     FT_Fixed design = 0;
-    const auto glyph_index = char_index(scalar);
+    auto glyph_index = char_index(scalar);
+    const auto face = static_cast<FT_Face>(glyph_face(glyph_index));
+    if (!face) { fail("Font glyph metrics failed", 0, scalar); return -1; }
     if (!glyph_index) {
         width = invisible_without_glyph(scalar) ? 0 : cjk(scalar) ? pixel_size_ : (pixel_size_ + 1) / 2;
     } else {
@@ -785,9 +818,11 @@ bool Font::Glyph::pack_coverage(const std::uint8_t* pixels) {
 }
 
 bool Font::rasterize(char32_t scalar, std::uint32_t glyph_index, bool bold, bool italic, int weight_adjustment, Glyph& glyph) {
-    const auto loaded = FT_Load_Glyph(static_cast<FT_Face>(face_), glyph_index, FT_LOAD_DEFAULT | FT_LOAD_TARGET_NORMAL);
+    const auto face = static_cast<FT_Face>(glyph_face(glyph_index));
+    if (!face) return fail("Font glyph load failed", 0, scalar);
+    const auto loaded = FT_Load_Glyph(face, glyph_index, FT_LOAD_DEFAULT | FT_LOAD_TARGET_NORMAL);
     if (loaded || !valid()) return fail("Font glyph load failed", loaded, scalar);
-    const auto slot = static_cast<FT_Face>(face_)->glyph;
+    const auto slot = face->glyph;
     const int adjustment = weight_adjustment < 0 ? -pixel_size_ / 2 : weight_adjustment > 0 ? pixel_size_ : 0;
     const int strength = pixel_size_ * static_cast<int>(weight_) + adjustment;
     if (strength && slot->format == FT_GLYPH_FORMAT_OUTLINE) {

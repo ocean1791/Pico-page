@@ -634,6 +634,29 @@ def generate(directory: Path) -> None:
             (1, "H\u00e3ng th\u00e9p."), (2, "2. Ng\u01b0\u1eddi tr\u1ebb."), (3, "Kh\u00f4ng c\u00f3 \u0111\u1ed3ng h\u1ed3."),
             (4, "4 tri\u1ec7u d\u00e2n."), (5, "50 qu\u1eadn."), (6, "Hay B\u00e1 Linh."))) + '</body></html>')
     write_fixture(directory / "stream-numbered-notes.epub", numbered)
+    # Fork: note signs that no book font has, as in "Trật tự thời gian", and verses that open a chapter.
+    signs = dict(unreadable)
+    def sign(n, shown="\u29be", target="chapter3.xhtml#fn"):
+        return f'<a id="nf{n}" href="{target}{n}"><sup>{shown}</sup></a>'
+    signs["EPUB/chapter1.xhtml"] = ('<html xmlns="http://www.w3.org/1999/xhtml"><body>' +
+        f'<p>Vũ điệu Shiva{sign(1)} và Paul McCartney{sign(2)}: cái nhìn. Trên Mặt trăng{sign(3, "\u273d")} có ánh sáng.</p>' +
+        '<p>Xem thêm <a href="#more">\u2192</a> ở dưới.</p><p id="more">Đoạn này là của sách.</p></body></html>')
+    signs["EPUB/chapter2.xhtml"] = '<html xmlns="http://www.w3.org/1999/xhtml"><body><p>Trống.</p></body></html>'
+    signs["EPUB/chapter3.xhtml"] = ('<html xmlns="http://www.w3.org/1999/xhtml"><body>' + "".join(
+        f'<aside id="fn{n}">{text}{back}</aside>' for n, text, back in (
+            (1, "Vị thần Hindu.", '<a href="chapter1.xhtml#nf1">\u21bb</a>'),
+            (2, "Paul McCartney: nhạc sĩ.", '<a href="chapter1.xhtml#nf2">\u21bb</a>'), (3, "Không có đường quay lại.", ""))) + '</body></html>')
+    write_fixture(directory / "stream-sign-notes.epub", signs)
+    verses = dict(unreadable)
+    long_text = '<p>' + 'Thời gian trôi qua chúng ta như nước, và ta không giữ lại được gì trong tay mình cả. ' * 3 + '</p>'
+    verses["EPUB/chapter1.xhtml"] = ('<html xmlns="http://www.w3.org/1999/xhtml"><body><h2>Mất sự thống nhất</h2>' +
+        '<div class="qo"><p>Vũ điệu tình yêu</p><p>những nàng tiên kiều diễm dưới ánh trăng</p><p>trong đêm trong vắt. (I, 4)</p></div>' +
+        '<div class="right"><p>Horace,</p></div><h3>Chậm lại</h3>' + long_text + '</body></html>')
+    verses["EPUB/chapter2.xhtml"] = ('<html xmlns="http://www.w3.org/1999/xhtml"><body><h2>Mất sự định hướng</h2>' +
+        '<p class="v">Dù nhẹ nhàng hơn Orpheus</p><p class="v">kẻ đã rung động cỏ cây.</p><p>Bất động. Tĩnh lặng.</p>' + long_text + '</body></html>')
+    verses["EPUB/chapter3.xhtml"] = ('<html xmlns="http://www.w3.org/1999/xhtml"><body><h2>Đối thoại</h2>' +
+        ''.join(f'<p>{line}</p>' for line in ("Anh đi đâu", "Tôi đi chợ", "Chợ nào", "Chợ huyện", "Mua gì")) + long_text + '</body></html>')
+    write_fixture(directory / "stream-verses.epub", verses)
     # Fork: endnotes in a file of their own, each closed by its back-link; one is reached from a word, one lacks a back-link.
     noted = dict(unreadable)
     noted["EPUB/chapter1.xhtml"] = ('<html xmlns="http://www.w3.org/1999/xhtml"><body><p>Trên sa mạc Gobi' +

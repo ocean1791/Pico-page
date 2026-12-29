@@ -15,7 +15,7 @@
 namespace pico_page {
 namespace {
 constexpr std::size_t limit = 2U * 1024 * 1024;
-constexpr char version[] = "content-reading-v6";
+constexpr char version[] = "content-reading-v7";
 constexpr char original_version[] = "content-original-v5";
 const char* revision(bool original) { return original ? original_version : version; }
 bool room(std::size_t bytes) {
@@ -192,7 +192,7 @@ void encode(Writer& w, const EpubDocument& doc, const Chapter& c, bool original,
     for (const auto& b : c.blocks) {
         if (w.aborted(stop)) return;
         w.word(b.begin); w.word(b.end); w.word(static_cast<unsigned>(b.kind));
-        if (original) w.word(b.style);
+        w.word(original ? b.style : b.markup);
     }
     w.word(static_cast<std::uint32_t>(c.runs.size()));
     for (const auto& r : c.runs) {
@@ -273,6 +273,7 @@ bool decode(std::string_view bytes, const std::string& book_id, const std::strin
         if (j % 256 == 0 && stop && stop()) return false;
         TextBlock b; b.begin = r.word(); b.end = r.word(); const auto kind = r.word();
         if (original) b.style = r.bounded(v.author_styles.size());
+        else b.markup = static_cast<std::uint16_t>(r.bounded(0xffff));
         if (!r.range(b.begin, b.end, v.text.size()) || kind > static_cast<unsigned>(BlockKind::Image)) return false;
         b.kind = static_cast<BlockKind>(kind); v.blocks.push_back(b);
     }

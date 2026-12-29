@@ -43,7 +43,10 @@ struct SpineItem {
 struct TocEntry { std::string label; std::string resource; std::string fragment; unsigned depth = 0; };
 inline constexpr std::uint32_t kMaxEpubTocEntries = 8192;
 enum class BlockKind { Paragraph, Heading, ListItem, Preformatted, Image };
-struct TextBlock { std::uint32_t begin = 0; std::uint32_t end = 0; BlockKind kind = BlockKind::Paragraph; std::uint16_t style = 0; };
+struct TextBlock {
+    std::uint32_t begin = 0; std::uint32_t end = 0; BlockKind kind = BlockKind::Paragraph; std::uint16_t style = 0;
+    std::uint16_t markup = 0;  // Fork: hash of the classes, inline styles and containers around the block; equal for blocks written alike.
+};
 struct TextRun {
     std::uint32_t begin = 0;
     std::uint32_t end = 0;
@@ -148,6 +151,10 @@ struct Chapter {
     /** Fork: lazily computed sorted begins of paragraphs set flush left (after a title or a scene break); -1 unknown. */
     mutable std::vector<std::uint32_t> flush_paragraphs;
     mutable std::int8_t flush_ready = -1;
+    /** Fork: short lines between a chapter title and its text; `verse` ones are centred, the others are plain text. */
+    struct OpeningLines { std::uint32_t begin = 0, end = 0; bool verse = false; };
+    mutable std::vector<OpeningLines> opening_lines;
+    mutable std::int8_t opening_lines_ready = -1;
     mutable std::int8_t scene_break_ready = -1;  // Fork: whether any paragraph is a scene break; -1 unknown.
     /** Fork: offsets of table-of-contents targets inside this part (chapters sharing one file); each starts a page. */
     mutable std::vector<std::uint32_t> toc_breaks;

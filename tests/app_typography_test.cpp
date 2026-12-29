@@ -1,3 +1,4 @@
+#include <map>
 #include "app_test_support.h"
 
 namespace pico_page::app_test {
@@ -1143,6 +1144,71 @@ static void endnotes_test(const fs::path& root, const fs::path& fixtures, const 
     assert(!saved.empty());
 }
 
+// Fork: a note sign may be any symbol; it never shows, nor does the way back. The way to another place in the book stays.
+static void sign_notes_test(const fs::path& root, const fs::path& fixtures, const fs::path& font) {
+    FileStore store(root.string());
+    EpubDocument document;
+    std::string error;
+    assert(document.open((fixtures / "stream-sign-notes.epub").string(), error));
+    graphics::Font body;
+    assert(body.open(font.string()));
+    graphics::LayoutSpec spec;
+    spec.font_px = 25; spec.line_height = 40; spec.width = 600; spec.page_notes = true;
+    const auto shown = [&](std::size_t index, Chapter& chapter) {
+        assert(load_content(store, document, index, chapter, error, ChapterLoad::Reading, 0, {}));
+        bool stable = false;
+        prepare_embedded_fonts(store, document, chapter, stable, {});
+        const auto page = plan_content(body, chapter, 0, spec, true);
+        assert(page.error.empty());
+        std::u32string text;
+        for (const auto& glyph : page.glyphs) text += glyph.scalar;
+        return text;
+    };
+    Chapter chapter, list;
+    const auto text = shown(0, chapter);
+    assert(text.find(U'\u29be') == std::u32string::npos && text.find(U'\u273d') == std::u32string::npos && text.find(U'\u2192') != std::u32string::npos);
+    assert(text.find(U"của") != std::u32string::npos && text.find(U"sách.") != std::u32string::npos);
+    const auto& marks = chapter_notes(chapter, true);
+    assert((marks.texts == std::vector<std::u32string>{U"Shiva: Vị thần Hindu.", U"Paul McCartney: nhạc sĩ.", U"trăng: Không có đường quay lại."}) ||
+           (marks.texts == std::vector<std::u32string>{U"Shiva: Vị thần Hindu.", U"Paul McCartney: nhạc sĩ.", U"Mặt trăng: Không có đường quay lại."}));
+    assert(marks.bold.size() == 3 && marks.hidden.size() == 3);
+    const auto notes = shown(2, list);
+    assert(notes.find(U'\u21bb') == std::u32string::npos && notes.find(U"Hindu.") != std::u32string::npos);
+}
+
+// Fork: every line of a verse under the title is centred, the text after it is not; short lines of the text itself stay as they are.
+static void verse_test(const fs::path& root, const fs::path& fixtures, const fs::path& font) {
+    FileStore store(root.string());
+    EpubDocument document;
+    std::string error;
+    assert(document.open((fixtures / "stream-verses.epub").string(), error));
+    graphics::Font body;
+    assert(body.open(font.string()));
+    graphics::LayoutSpec spec;
+    spec.font_px = 25; spec.line_height = 40; spec.width = 600; spec.height = 1200;
+    // Lines with as much room at the left as at the right.
+    const auto centred = [&](std::size_t index) {
+        Chapter chapter;
+        assert(load_content(store, document, index, chapter, error, ChapterLoad::Reading, 0, {}));
+        const auto page = plan_content(body, chapter, 0, spec, true);
+        assert(page.error.empty());
+        std::map<int, std::pair<int, int>> rows;
+        for (const auto& glyph : page.glyphs) {
+            const int right = glyph.x + body.advance(glyph.scalar);
+            auto [row, added] = rows.try_emplace(glyph.baseline, glyph.x, right);
+            if (!added) row->second = {std::min(row->second.first, glyph.x), std::max(row->second.second, right)};
+        }
+        std::string result;
+        const int left = spec.left, right = spec.left + spec.width;
+        for (const auto& [baseline, row] : rows)
+            result += row.first - left > 40 && std::abs((row.first - left) - (right - row.second)) <= 12 ? 'c' : '-';
+        return result;
+    };
+    const auto first = centred(0), second = centred(1), third = centred(2);
+    if (first.substr(0, 7) != "cccccc-" || second.substr(0, 5) != "ccc--" || third.substr(0, 7) != "c------") std::cerr << first << " " << second << " " << third << "\n";
+    assert(first.substr(0, 7) == "cccccc-" && second.substr(0, 5) == "ccc--" && third.substr(0, 7) == "c------");
+}
+
 // Fork: a number that opens a note gives way to its word in bold; the numbers of the text stay. A chapter with tags
 // closed in the wrong order is still read.
 static void numbered_notes_test(const fs::path& root, const fs::path& fixtures, const fs::path& font) {
@@ -1597,6 +1663,8 @@ void run_app_typography_suite(const Context& ctx) {
     title_forms_test(ctx.font);
     endnotes_test(card / "Endnotes", fixtures, ctx.font);
     numbered_notes_test(card / "NumberedNotes", fixtures, ctx.font);
+    sign_notes_test(card / "SignNotes", fixtures, ctx.font);
+    verse_test(card / "Verses", fixtures, ctx.font);
     note_term_test();
     long_notes_test(card / "LongNotes", fixtures, ctx.font);
     book_titles_test(card / "BookTitles", fixtures, ctx.font);

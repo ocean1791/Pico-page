@@ -89,7 +89,7 @@ public:
     /** Evicts at most max_entries least-recent glyphs toward target_bytes; existing canvas pixels are unchanged. */
     void trim_glyph_cache(std::size_t target_bytes, std::size_t max_entries = 32);
     bool contains(char32_t scalar) const;
-    /** True for a character the face lacks that draws as the placeholder box. */
+    /** True for a character that draws as the placeholder box: neither the face nor the built-in symbol fonts have it. */
     bool missing(char32_t scalar) const;
     /** A character the face lacks draws as a hollow box: one em wide for CJK characters, half
      * an em otherwise. Missing characters that have no visible form take no room. */
@@ -133,7 +133,13 @@ private:
         std::uint32_t glyph_index = 0;
     };
     mutable std::unique_ptr<CharIndexEntry[], decltype(&std::free)> char_index_cache_{nullptr, &std::free};
+    /** Fork: glyph in the face, or in a built-in symbol font when the face lacks the character; the top two bits name that font. */
     std::uint32_t char_index(char32_t scalar) const;
+    static constexpr unsigned kSymbolFontShift = 30;
+    mutable std::array<void*, 2> symbol_faces_{};
+    std::uint32_t symbol_index(char32_t scalar) const;
+    /** The font that holds glyph_index, at the current size; glyph_index becomes the index in it. Null after a size failure. */
+    void* glyph_face(std::uint32_t& glyph_index) const;
     bool cache_sfnt_tables(const std::uint32_t* wanted_tags, std::size_t wanted_count,
                            unsigned long max_single_bytes, unsigned long max_total_bytes,
                            bool (*memory_available)(std::size_t), const std::function<bool()>& stop);

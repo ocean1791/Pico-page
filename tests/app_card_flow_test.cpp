@@ -1282,12 +1282,12 @@ void card_cache_and_images(const Context& ctx) {
         assert(doc.open((fixtures / "multi-part.epub").string(), error));
         Chapter original, cached;
         assert(load_content(store, doc, 0, original, error, ChapterLoad::Reading, 2));
-        const auto cache = card / "PicoPage/cache/content/content-reading-v6" / doc.metadata().book_id / "0/2";
+        const auto cache = card / "PicoPage/cache/content/content-reading-v7" / doc.metadata().book_id / "0/2";
         assert(fs::exists(cache));
         const auto data = read(cache);
-        const auto old_cache = card / "PicoPage/cache/content/content-reading-v5" / doc.metadata().book_id / "0/2";
+        const auto old_cache = card / "PicoPage/cache/content/content-reading-v6" / doc.metadata().book_id / "0/2";
         auto old_data = data.substr(0, data.size() - 32);
-        old_data.replace(old_data.find("content-reading-v6"), std::strlen("content-reading-v6"), "content-reading-v5");
+        old_data.replace(old_data.find("content-reading-v7"), std::strlen("content-reading-v7"), "content-reading-v6");
         old_data += md5_hex(old_data);
         write(old_cache, old_data); fs::remove(cache);
         assert(!load_content_cache(store, doc.metadata().book_id, doc.spine()[0].resource, 0, 2, cached));

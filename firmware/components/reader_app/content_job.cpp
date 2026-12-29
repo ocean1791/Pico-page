@@ -100,13 +100,33 @@ bool marker_scalar(char32_t c) {
         c == 0x2020 || c == 0x2021 || c == 0xa7 || c == U'#' || c == 0xb9 || c == 0xb2 || c == 0xb3 ||
         (c >= 0x2070 && c <= 0x2079) || c == U'.' || blank(c);
 }
+/** Symbols that books link as a note sign: "⦾", "※", "①", an emoji or an icon of the book's own font. No letters, no quotes. */
+bool sign_scalar(char32_t c) {
+    if (c < 0x80) return c == U'^' || c == U'+' || c == U'~' || c == U'?' || c == U'!' || c == U'@' || c == U'&' || c == U'%' || c == U'|';
+    if (c < 0x100) return (c > 0xA0 && c < 0xC0 && c != 0xAA && c != 0xAB && c != 0xB5 && c != 0xBA && c != 0xBB) || c == 0xD7 || c == 0xF7;
+    return c == 0x2016 || (c >= 0x2020 && c <= 0x2023) || (c >= 0x203B && c <= 0x205E) || c == 0x200D || (c >= 0x2100 && c <= 0x2BFF) ||
+           (c >= 0x2E00 && c <= 0x2E7F) || (c >= 0x3200 && c <= 0x33FF) || (c >= 0xE000 && c <= 0xF8FF) || c == 0xFE0E || c == 0xFE0F ||
+           c == 0xFFFD || (c >= 0x1F000 && c <= 0x1FBFF) || c >= 0xF0000;
+}
+bool symbol_marker(const std::u32string& marker) { return !std::all_of(marker.begin(), marker.end(), marker_scalar); }
+/** An id that names a note: "fn6", "_ftn3", "note12", "n15"; not the way back to the text ("fnref6"). */
+bool note_id(std::string_view id) {
+    while (!id.empty() && id.front() == '_') id.remove_prefix(1);
+    if (id.find("ref") != std::string_view::npos) return false;
+    for (const std::string_view head : {"fn", "ftn", "note", "footnote", "endnote", "en", "n"}) {
+        if (id.substr(0, head.size()) != head) continue;
+        const auto rest = id.substr(head.size());
+        if (std::any_of(rest.begin(), rest.end(), [](char c) { return c >= '0' && c <= '9'; }) && (head.size() > 2 || head == "fn" || (rest[0] >= '0' && rest[0] <= '9'))) return true;
+    }
+    return false;
+}
 std::u32string note_marker(const Chapter& source, const DocumentLink& link) {
     if (link.external || link.fragment.empty() || link.end <= link.begin || link.end > source.text.size() ||
         link.end - link.begin > 8) return {};
     std::u32string marker;
     for (auto i = link.begin; i < link.end; ++i) {
         const auto c = source.text[i];
-        if (!marker_scalar(c)) return {};
+        if (!marker_scalar(c) && !sign_scalar(c)) return {};
         if (!blank(c) && c != U'.') marker += c;
     }
     return marker;
@@ -134,12 +154,23 @@ bool closing_back_link(const Chapter& source, const DocumentLink& link) {
     if (link.external || link.fragment.empty() || link.end <= link.begin || link.end > source.text.size() || link.end - link.begin > 16) return false;
     if (link.fragment.find("ref") != std::string::npos) return true;
     return std::none_of(source.text.begin() + link.begin, source.text.begin() + link.end, [](char32_t c) {
-        return (c >= U'0' && c <= U'9') || (c >= U'A' && c <= U'Z') || (c >= U'a' && c <= U'z') || (c >= 0xc0 && c < 0x2000) || c >= 0x3040; });
+        return (c >= U'0' && c <= U'9') || (c >= U'A' && c <= U'Z') || (c >= U'a' && c <= U'z') || (((c >= 0xc0 && c < 0x2000) || c >= 0x3040) && !sign_scalar(c)); });
 }
-/** The arrow that ends a note in a list of notes. Book fonts lack it, and it would print as an empty box. */
-bool return_arrow(const Chapter& source, const DocumentLink& link) {
-    return closing_back_link(source, link) && std::all_of(source.text.begin() + link.begin, source.text.begin() + link.end, [](char32_t c) {
-        return c == 0x21a9 || c == 0x21a5 || c == 0x21b5 || c == 0x2934 || c == 0xfe0e || c == 0xfe0f || blank(c); });
+/** The way back that opens or ends a note in a list of notes; `sign`: it is drawn as a symbol, which book fonts often lack. */
+bool way_back(const Chapter& source, const DocumentLink& link, bool& sign) {
+    sign = false;
+    if (link.external || link.fragment.empty() || link.end <= link.begin || link.end > source.text.size() || link.end - link.begin > 8) return false;
+    const auto from = source.text.begin() + link.begin, to = source.text.begin() + link.end;
+    sign = std::all_of(from, to, [](char32_t c) { return sign_scalar(c) || blank(c); });
+    if (closing_back_link(source, link) && std::all_of(from, to, [](char32_t c) {
+            return c == 0x21a9 || c == 0x21a5 || c == 0x21b5 || c == 0x2934 || c == 0xfe0e || c == 0xfe0f || blank(c); })) return true;
+    if (note_id(link.fragment)) return false;
+    const auto block = std::lower_bound(source.blocks.begin(), source.blocks.end(), link.begin,
+        [](const TextBlock& item, std::uint32_t at) { return item.end <= at; });
+    if (block == source.blocks.end() || block->begin > link.begin || (link.begin > block->begin + 1 && link.end + 1 < block->end)) return false;
+    const auto fragment = std::lower_bound(source.fragments.begin(), source.fragments.end(), block->begin,
+        [](const auto& item, std::uint32_t at) { return item.offset < at; });
+    return fragment != source.fragments.end() && fragment->offset <= block->begin + 2 && note_id(fragment->id);
 }
 bool closes_note(const Chapter& source, const DocumentLink& link, std::uint32_t note) {
     if (!closing_back_link(source, link)) return false;
@@ -293,10 +324,10 @@ void index_note_resource(NoteStore& store, EpubDocument& document, const std::st
             std::uint32_t begin = 0, end = 0;
             bool back_link = false;
             const auto body = note_body(notes, fragment.offset, begin, end, back_link);
-            if (body.empty() || !back_link) continue;
+            if (body.empty() || (!back_link && !note_id(fragment.id))) continue;
             std::string utf8;
             for (const auto c : body) append_utf8(utf8, c);
-            const auto key = resource + "#" + fragment.id;
+            const auto key = resource + (back_link ? "#" : "#?") + fragment.id;  // "?": only its name shows that it is a note.
             if (store.bytes + key.size() + utf8.size() > kNoteStoreBytes) return;
             store.bytes += key.size() + utf8.size();
             store.texts.emplace(key, std::move(utf8));
@@ -341,8 +372,9 @@ void prepare_chapter_breaks(EpubDocument& document, const Chapter& chapter) {
 void prepare_page_notes(EpubDocument& document, const Chapter& chapter, const std::function<bool()>& stop) {
     prepare_chapter_breaks(document, chapter);
     std::vector<std::string> wanted;
+    bool sign = false;
     for (const auto& link : chapter.links)
-        if (link.resource != chapter.resource && (!note_marker(chapter, link).empty() || !note_words(chapter, link).empty()) &&
+        if (link.resource != chapter.resource && !way_back(chapter, link, sign) && (!note_marker(chapter, link).empty() || !note_words(chapter, link).empty()) &&
             std::find(wanted.begin(), wanted.end(), link.resource) == wanted.end()) wanted.push_back(link.resource);
     auto& store = note_store();
     const std::lock_guard<std::mutex> lock(store.mutex);
@@ -380,12 +412,15 @@ const ChapterNoteMarks& chapter_notes(const Chapter& source, bool enabled) {
     std::uint32_t sign_end = 0;
     for (std::uint32_t i = 0; i < source.links.size(); ++i) {
         const auto& link = source.links[i];
-        const auto marker = note_marker(source, link);
-        const auto words = marker.empty() ? note_words(source, link) : std::u32string{};
-        if (marker.empty() && words.empty()) {
-            if (return_arrow(source, link)) marks.hidden.emplace_back(link.begin, link.end);
+        bool return_sign = false;
+        if (way_back(source, link, return_sign)) {
+            if (return_sign) marks.hidden.emplace_back(link.begin, link.end);
             continue;
         }
+        const auto marker = note_marker(source, link);
+        const auto words = marker.empty() ? note_words(source, link) : std::u32string{};
+        if (marker.empty() && words.empty()) continue;
+        const bool symbol = symbol_marker(marker);
         std::u32string body;
         bool named = true;  // Something shows that the target is a note, not only a place in the text.
         if (link.resource == source.resource) {
@@ -398,13 +433,15 @@ const ChapterNoteMarks& chapter_notes(const Chapter& source, bool enabled) {
             std::uint32_t begin = 0, end = 0;
             bool back_link = false;
             body = note_body(source, target->second, begin, end, back_link);
-            if (body.empty() || (begin <= link.begin && link.begin < end) || (marker.empty() && !back_link)) continue;
+            if (body.empty() || (begin <= link.begin && link.begin < end) || (marker.empty() && !back_link) ||
+                (symbol && !back_link && !note_id(link.fragment))) continue;
             marks.bodies.emplace_back(begin, end);
-            named = back_link || std::any_of(marker.begin(), marker.end(), [](char32_t c) { return c == U'*' || c == 0x2020 || c == 0x2021; });
+            named = back_link || symbol || note_id(link.fragment) || std::any_of(marker.begin(), marker.end(), [](char32_t c) { return c == U'*' || c == 0x2020 || c == 0x2021; });
         } else {
             auto& store = note_store();
             const std::lock_guard<std::mutex> lock(store.mutex);
-            const auto found = store.texts.find(link.resource + "#" + link.fragment);
+            auto found = store.texts.find(link.resource + "#" + link.fragment);
+            if (found == store.texts.end() && !marker.empty()) found = store.texts.find(link.resource + "#?" + link.fragment);
             if (found == store.texts.end()) continue;
             body = graphics::decode_utf8(found->second);
         }
@@ -423,7 +460,7 @@ const ChapterNoteMarks& chapter_notes(const Chapter& source, bool enabled) {
                 text.erase(0, marker.size() + 1);
                 drop_note_number(marker, text);
                 if (!found.in_note) text = source.text.substr(found.begin, found.end - found.begin) + U": " + text;
-            }
+            } else if (symbol) text.erase(0, std::min(text.size(), marker.size() + 1));
         }
         if (text.empty()) continue;
         terms.push_back(term);
@@ -446,8 +483,12 @@ const ChapterNoteMarks& chapter_notes(const Chapter& source, bool enabled) {
         marks.refs.push_back(refs[i]);
         marks.texts.push_back(std::move(texts[i]));
         marks.terms.push_back(terms[i]);
-        const bool sign = !note_marker(source, link).empty();
-        if (sign && terms[i].first == link.begin) continue;
+        const auto marker = note_marker(source, link);
+        const bool sign = !marker.empty();
+        if (sign && terms[i].first == link.begin) {
+            if (symbol_marker(marker)) marks.hidden.emplace_back(link.begin, link.end);
+            continue;
+        }
         marks.bold.push_back(terms[i]);
         if (sign) marks.hidden.push_back(hidden_sign(source, link, terms[i].second));
     }
@@ -687,7 +728,7 @@ void spread_bottom_slack(graphics::Page& page, const graphics::LayoutSpec& spec)
 // Fork: simplified layout ignores author CSS, so chapter titles written as short paragraphs
 // (e.g. <p class="title">) would look like body text. A chapter's leading run of short,
 // non-sentence paragraphs is treated as its title group.
-enum class TitleRole { None, Main, Sub };
+enum class TitleRole { None, Main, Sub, Verse };
 bool short_title_text(const std::u32string& text, const TextBlock& block) {
     std::size_t begin = block.begin, end = std::min<std::size_t>(block.end, text.size());
     const auto blank = [](char32_t c) { return c == U' ' || c == U'\t' || c == U'\n' || c == U'\r' || c == 0xA0 || c == 0x3000; };
@@ -714,9 +755,67 @@ bool short_title_text(const std::u32string& text, const TextBlock& block) {
 // Fork: "Chương 12: ..." names a chapter even when it is long or ends like a sentence.
 bool labelled_title_text(const std::u32string& text, const TextBlock& block);
 bool label_text_only(const std::u32string& text, const TextBlock& block);
+/** One line of a verse or of a list: short, and not a line of dialogue when it opens the run. */
+bool short_line(const std::u32string& text, const TextBlock& block, bool first) {
+    constexpr std::size_t longest = 90;
+    std::size_t begin = block.begin, end = std::min<std::size_t>(block.end, text.size());
+    while (begin < end && blank(text[begin])) ++begin;
+    while (end > begin && blank(text[end - 1])) --end;
+    if (block.kind != BlockKind::Paragraph || begin == end || end - begin > longest) return false;
+    if (first && (text[begin] == U'-' || text[begin] == 0x2013 || text[begin] == 0x2014)) return false;
+    return std::all_of(text.begin() + static_cast<std::ptrdiff_t>(begin), text.begin() + static_cast<std::ptrdiff_t>(end), [](char32_t c) { return c < 0x2E80; });
+}
+/** The run of short lines below the title that starts at `title`. A verse is written in other markup than the paragraphs
+ *  after it; a longer run in the markup of the text is text, so that no part of it is taken for a title. */
+void find_opening_lines(const Chapter& source, std::vector<TextBlock>::const_iterator title) {
+    constexpr std::size_t most_lines = 40, most_closing_lines = 8;
+    const auto& blocks = source.blocks;
+    auto it = title;
+    while (it != blocks.end() && (it->kind == BlockKind::Image || it->kind == BlockKind::Heading)) ++it;
+    if (it == blocks.end()) return;
+    if (it == title || std::prev(it)->kind == BlockKind::Image) {
+        if (!short_title_text(source.text, *it) && !labelled_title_text(source.text, *it)) return;
+        ++it;
+    }
+    const auto same_as_next = [&](auto line) { return std::next(line) != blocks.end() && std::next(line)->markup == line->markup; };
+    if (it != blocks.end() && label_text_only(source.text, *std::prev(it)) && short_title_text(source.text, *it) && !same_as_next(it)) ++it;
+    const auto first = it;
+    while (it != blocks.end() && static_cast<std::size_t>(it - first) <= most_lines && short_line(source.text, *it, it == first)) ++it;
+    std::size_t lines = static_cast<std::size_t>(it - first);
+    if (lines < 2 || lines > most_lines) return;
+    const auto body = std::find_if(it, blocks.end(), [](const TextBlock& block) { return block.kind == BlockKind::Paragraph; });
+    const auto body_markup = body == blocks.end() ? 0 : body->markup;
+    const auto text_at = std::find_if(first, it, [&](const TextBlock& block) { return block.markup == body_markup; });
+    const auto verse = static_cast<std::size_t>(text_at - first);
+    if (verse >= 2 && (body != blocks.end() || text_at != it || verse <= most_closing_lines)) {
+        bool alike = false, misread = false;
+        for (auto line = first; line != text_at; ++line) {
+            alike = alike || (std::next(line) != text_at && std::next(line)->markup == line->markup);
+            misread = misread || !short_title_text(source.text, *line);
+        }
+        if (alike || misread) { source.opening_lines.push_back({first->begin, std::prev(text_at)->end, true}); return; }
+    }
+    if (lines >= 4 && std::all_of(first, it, [&](const TextBlock& block) { return block.markup == first->markup; }))
+        source.opening_lines.push_back({first->begin, std::prev(it)->end, false});
+}
+const std::vector<Chapter::OpeningLines>& opening_lines(const Chapter& source) {
+    if (source.opening_lines_ready >= 0) return source.opening_lines;
+    source.opening_lines.clear();
+    if (source.part == 0 && !source.starts_in_paragraph) find_opening_lines(source, source.blocks.begin());
+    for (const auto offset : source.toc_breaks) {
+        const auto title = std::lower_bound(source.blocks.begin(), source.blocks.end(), offset,
+            [](const TextBlock& block, std::uint32_t at) { return block.end <= at; });
+        if (title != source.blocks.end() && (source.opening_lines.empty() || title->begin >= source.opening_lines.back().end))
+            find_opening_lines(source, title);
+    }
+    source.opening_lines_ready = 1;
+    return source.opening_lines;
+}
 TitleRole title_role(const Chapter& source, std::vector<TextBlock>::const_iterator target) {
     // EPUB only: TXT chapters have no resource and use their own heading detection.
     if (source.resource.empty() || source.resource == "text" || target->kind != BlockKind::Paragraph) return TitleRole::None;
+    for (const auto& lines : opening_lines(source))
+        if (target->begin >= lines.begin && target->begin < lines.end) return lines.verse ? TitleRole::Verse : TitleRole::None;
     // A chapter that starts inside a file: its title paragraph, then the name when the title is only a label.
     if (target != source.blocks.begin() && !source.toc_breaks.empty()) {
         if (toc_break(source, *target)) return short_title_text(source.text, *target) || labelled_title_text(source.text, *target) ? TitleRole::Main : TitleRole::None;
@@ -1046,6 +1145,9 @@ graphics::Page plan_page_rows(graphics::Font& font, const Chapter& source, std::
         const bool heading = block->kind == BlockKind::Heading || title == TitleRole::Main;
         const bool scene = breaks_scenes && title == TitleRole::None && centred_break(source, *block);
         const bool centered = block->kind == BlockKind::Heading || title != TitleRole::None || scene;
+        const bool verse = title == TitleRole::Verse;
+        const bool in_verse = verse && block != source.blocks.begin() && title_role(source, std::prev(block)) == TitleRole::Verse;
+        const bool verse_goes_on = verse && std::next(block) != source.blocks.end() && title_role(source, std::next(block)) == TitleRole::Verse;
         if (scene) initial_due = false;
         if (initial_due && !centered) {
             initial_due = false;
@@ -1077,14 +1179,14 @@ graphics::Page plan_page_rows(graphics::Font& font, const Chapter& source, std::
         if (opening) { top += chapter_drop(spec); opened_chapter = opening_group = page.opening = true; }
         const bool followed = centered && std::next(block) != source.blocks.end() &&
             (std::next(block)->kind == BlockKind::Heading || title_role(source, std::next(block)) != TitleRole::None);
-        const auto parsed = centered && !scene ? chapter_label(source.text, *block, opening_group) : ChapterLabel{};
+        const auto parsed = centered && !scene && !verse ? chapter_label(source.text, *block, opening_group) : ChapterLabel{};
         // Fork: book-style openings set "CHƯƠNG 4" small and the name large and light, in the title face.
         enum class Light { None, Label, Name } light = Light::None;
-        if (spec.book_opening && opening_group && !scene) {
+        if (spec.book_opening && opening_group && !scene && !verse) {
             if (parsed.end && !parsed.title && followed) light = Light::Label;
             else if (!named && (heading || labelled)) light = Light::Name;
         }
-        const int before = centered && top > spec.top && !opening ? (light != Light::None ? spec.font_px / 5 : spec.font_px / 2) : 0;
+        const int before = in_verse ? 0 : verse && top > spec.top ? spec.font_px : centered && top > spec.top && !opening ? (light != Light::None ? spec.font_px / 5 : spec.font_px / 2) : 0;
         if (light == Light::Name) {
             const auto length = std::min<std::size_t>(block->end, source.text.size()) - cursor;
             part.font_px = std::min(96, spec.font_px * (length > 90 ? 26 : length > 45 ? 31 : 37) / 20);
@@ -1155,7 +1257,7 @@ graphics::Page plan_page_rows(graphics::Font& font, const Chapter& source, std::
         const bool complete = section.end == section_end;
         // Fork: more air below the whole title group than between its lines.
         const bool group_end = centered && !scene && !label && !followed;
-        const int after = scene ? spec.paragraph_gap + spec.font_px / 2 :
+        const int after = verse ? (verse_goes_on ? 0 : spec.line_height) : scene ? spec.paragraph_gap + spec.font_px / 2 :
             centered ? (group_end ? (opened_chapter ? spec.line_height : spec.font_px * 2 / 3) : spec.font_px / 4)
                      : spec.paragraph_gap;
         if (centered && !scene && page.end > page.start &&

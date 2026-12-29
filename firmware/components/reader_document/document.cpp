@@ -981,6 +981,7 @@ struct ChapterParser {
         bool in_text = false, hidden = false, body = false, pre = false, block = false, has_child = false;
         std::size_t css = std::numeric_limits<std::size_t>::max();
         BlockKind kind = BlockKind::Paragraph;
+        std::uint16_t markup = 0;
         std::size_t link = std::numeric_limits<std::size_t>::max();
         std::size_t source_node = std::numeric_limits<std::size_t>::max();
         std::string node;
@@ -1005,6 +1006,7 @@ struct ChapterParser {
             in_text = hidden = body = pre = block = has_child = false;
             css = std::numeric_limits<std::size_t>::max();
             kind = BlockKind::Paragraph;
+            markup = 0;
             link = std::numeric_limits<std::size_t>::max();
             source_node = std::numeric_limits<std::size_t>::max();
             node.clear();
@@ -1043,6 +1045,7 @@ struct ChapterParser {
     std::string pending_node_path;
     std::uint32_t pending_source_offset = 0;
     BlockKind block_kind = BlockKind::Paragraph;
+    std::uint16_t block_markup = 0;
     AuthorLayoutState* author = nullptr;
     css::ComputedStyle block_style, pending_space_style;
     std::uint16_t last_retained_style_id = 0;
@@ -1280,7 +1283,7 @@ struct ChapterParser {
 #ifdef CONFIG_PICO_PAGE_LEGACY_PERF_LOG
                 const ChapterCallbackTiming::Scope timing{callback_timing, ChapterCallbackTiming::Phase::Anchors};
 #endif
-                chapter.blocks.push_back({block_start, end, block_kind, style});
+                chapter.blocks.push_back({block_start, end, block_kind, style, block_markup});
             }
             append_text_scalar(U'\n');
         }
@@ -1448,6 +1451,16 @@ struct ChapterParser {
         else if (name == "li") frame.kind = BlockKind::ListItem;
         else if (name == "pre") { frame.kind = BlockKind::Preformatted; frame.pre = true; }
         if (attr_view(attrs, "space") == "preserve") frame.pre = true;
+        frame.markup = frames.empty() || name == "body" ? 0 : frames.back().markup;
+        if (!author && frame.body && frame.block) {
+            const auto classes = attr_view(attrs, "class");
+            if (name != "p" || !classes.empty() || !inline_css.empty()) {
+                std::uint32_t hash = 0x811c9dc5U ^ frame.markup;
+                for (const auto part : {name == "p" ? std::string_view{} : name, classes, inline_css})
+                    for (const char c : part) hash = (hash ^ static_cast<unsigned char>(c)) * 0x01000193U;
+                frame.markup = static_cast<std::uint16_t>((hash ^ (hash >> 16)) | 1U);
+            }
+        }
         const css::ComputedStyle* style = nullptr;
         if (author) {
             const bool block = frame.block || name == "body";
@@ -1463,7 +1476,7 @@ struct ChapterParser {
                 append(U'\n', nullptr);
             } else if (frame.block || name == "br") {
                 finish_block();
-                if (!style || frame.block) block_kind = frame.kind;
+                if (!style || frame.block) { block_kind = frame.kind; block_markup = frame.markup; }
                 if (style && frame.block) set_block_style(*style);
             }
             if (name == "td" || name == "th") { if (!chapter.text.empty() && chapter.text.back() != U'\n') append(U'\t', nullptr); warn(chapter, "Tables are rendered as text rows"); }
@@ -1537,7 +1550,7 @@ struct ChapterParser {
         if (frame_pool.size() < 8) frame_pool.push_back(std::move(frame));
         if (frames.empty()) return;
         frames.back().in_text = false;
-        if (!author) { block_kind = frames.back().kind; return; }
+        if (!author) { block_kind = frames.back().kind; block_markup = frames.back().markup; return; }
         author->names_used = author->ancestors[frames.size()].names_begin;
         if (closed_block_or_image) {
             const auto parent = std::find_if(frames.rbegin(), frames.rend(), [](const Frame& f) { return f.block; });

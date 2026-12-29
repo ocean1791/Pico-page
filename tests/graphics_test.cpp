@@ -31,11 +31,19 @@ int main(int argc, char** argv) {
         assert(missing.pixel(50, 40) == 1 && missing.pixel(50, 61) == 1 && missing.pixel(50, 39) == 15 && missing.pixel(50, 62) == 15);
         assert(missing.pixel(50, 50) == 15);
         Canvas narrow;
-        assert(!font.contains(U'Ж') && font.advance(U'Ж') == 14 && font.draw(narrow, U'Ж', 40, 60));
+        assert(!font.contains(U'Ա') && font.advance(U'Ա') == 14 && font.draw(narrow, U'Ա', 40, 60));
         assert(narrow.pixel(42, 50) == 1 && narrow.pixel(51, 50) == 1 && narrow.pixel(52, 50) == 15 && narrow.pixel(46, 50) == 15);
         assert(font.cached_glyphs() == cached + 1);
         assert(!font.contains(U'\u200b') && font.advance(U'\u200b') == 0);
-        assert(font.missing(U'龘') && font.missing(U'Ж') && !font.missing(U'\u200b') && !font.missing(U'我'));
+        assert(font.missing(U'龘') && font.missing(U'Ա') && !font.missing(U'\u200b') && !font.missing(U'我'));
+        // Fork: letters and symbols the face lacks come from the built-in symbol fonts, at the size and with the weight asked for.
+        for (const char32_t c : std::u32string(U"αώΔЖя≥●⦾↻★✓∞")) {
+            Canvas drawn, bold;
+            assert(!font.contains(c) && !font.missing(c) && font.set_pixel_size(28) && font.draw(drawn, c, 40, 60) && font.draw(bold, c, 40, 60, 1, true));
+            assert(drawn.pixels() != Canvas().pixels() && drawn.pixels() != bold.pixels() && drawn.pixels() != narrow.pixels());
+            const int width = font.advance(c);
+            assert(width > 0 && width <= 40 && font.set_pixel_size(56) && std::abs(font.advance(c) - 2 * width) <= 1 && font.set_pixel_size(28));
+        }
         assert(font.missing(U'\u2028') && font.advance(U'\u2028') == 14 && font.missing(U'\u0085'));
         for (const char32_t ignorable : {U'\u034f', U'\u2066', U'\u2069', U'\U000e0001'})
             assert(!font.missing(ignorable) && font.advance(ignorable) == 0);
